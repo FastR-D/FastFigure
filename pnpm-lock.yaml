@@ -8,15 +8,24 @@ importers:
 
   .:
     dependencies:
+      '@fastrd/harness-client':
+        specifier: file:third_party/fastrd-harness-client-1.0.1.tgz
+        version: file:third_party/fastrd-harness-client-1.0.1.tgz
       '@fastrd/harness-transport':
         specifier: 0.1.2
         version: 0.1.2
       '@fastrd/ui-foundation':
-        specifier: 0.4.0
-        version: 0.4.0
+        specifier: 0.5.0
+        version: 0.5.0
       '@fastrd/ui-vue':
-        specifier: 0.4.0
-        version: 0.4.0(vue@3.5.45(typescript@5.9.3))
+        specifier: 0.5.0
+        version: 0.5.0(vue@3.5.45(typescript@5.9.3))
+      '@noble/hashes':
+        specifier: ^2.0.1
+        version: 2.4.0
+      buffer:
+        specifier: ^6.0.3
+        version: 6.0.3
       roughjs:
         specifier: ^4.6.6
         version: 4.6.6
@@ -143,20 +152,24 @@ packages:
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
 
+  '@fastrd/harness-client@file:third_party/fastrd-harness-client-1.0.1.tgz':
+    resolution: {integrity: sha512-9NTcc47X4XQ9Vc30wspvxQXimkTb2ldz6VvIDybZwFe0WFzcppSn7Dild776DPTIg5SGdhxhpN0ldTMTXpY5Fw==, tarball: file:third_party/fastrd-harness-client-1.0.1.tgz}
+    version: 1.0.1
+
   '@fastrd/harness-transport@0.1.2':
     resolution: {integrity: sha512-W5+AMNxuTRhq7u/XbVDZslTVs9UfETISn60RIqZTGXuRs7Of5ui3R67KBQo6TyaiPm5BSZ+PWV/3MpjnHP4NWA==}
     engines: {node: '>=22'}
 
-  '@fastrd/ui-foundation@0.4.0':
-    resolution: {integrity: sha512-2Tp6/KQ13VfUfh89p4e/5jCycNtvB79H7mVaD1M72rcwYnFkqKqmiVLFoh6G4+mNrmkEGDMpvA5paaXyTwlO3Q==}
+  '@fastrd/ui-foundation@0.5.0':
+    resolution: {integrity: sha512-kPZOfJ9coiAH1Won4tllGUou7ByzlrliM/F/LV1jLIEUA2sBsJE9NJxRkVkjJoQnrRpOTc5BVBQ8ecKzMYHS2Q==}
     peerDependencies:
       unocss: ^66.12.0
     peerDependenciesMeta:
       unocss:
         optional: true
 
-  '@fastrd/ui-vue@0.4.0':
-    resolution: {integrity: sha512-hqpi3Gv1EFF4bqylJ/0RbFv1UcfqU4W1fPgXK9mMKqgssbJOgkb8KdnYJ9elu/2x8Cnren2XeFfmseiW6RH2kQ==}
+  '@fastrd/ui-vue@0.5.0':
+    resolution: {integrity: sha512-oqQLxcpIK9NS6lsEdLfRC5+8ZjCCYXakqRRE6WiSX7aUGfCfYDon92iGNGSlixtaZ3ibz5gModrUBzQcnl9FkA==}
     peerDependencies:
       vue: ^3.5.0
 
@@ -205,6 +218,10 @@ packages:
     peerDependencies:
       '@emnapi/core': ^1.7.1 || 2.0.0-beta.2
       '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2
+
+  '@noble/hashes@2.4.0':
+    resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
+    engines: {node: '>= 20.19.0'}
 
   '@oxc-project/types@0.156.0':
     resolution: {integrity: sha512-1Duyg48TdJNdyhEB8Xn1L36bT9Pv6GUtlKjHxOys8xkaF/rQq3XJE+bAurSK/AgIz5mGFsb77cn9Pb20+WCScw==}
@@ -494,12 +511,18 @@ packages:
     resolution: {integrity: sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA==}
     engines: {node: 18 || 20 || >=22}
 
+  base64-js@1.5.1:
+    resolution: {integrity: sha512-AKpaYlHn8t4SVbOHCy+b5+KKgvR4vrsD8vbvrbiQJps7fKDTkjkDry6ji0rUJjC0kzbNePLwzxq8iypo41qeWA==}
+
   boolbase@1.0.0:
     resolution: {integrity: sha512-JZOSA7Mo9sNGB8+UjSgzdLtokWAky1zbztM3WRLCbZ70/3cTANmQmOdR7y2g+J0e2WXywy1yS468tY+IruqEww==}
 
   brace-expansion@5.0.13:
     resolution: {integrity: sha512-Vh3dmFbc4wZeox7M9I/0L9GfFd83Su4+yCck/OF9Gi/P/dAHn0RT7X4K9R7gMNMhDck3DvhR6QXsnQdjjgwNvQ==}
     engines: {node: 20 || >=22}
+
+  buffer@6.0.3:
+    resolution: {integrity: sha512-FTiCpNxtwiZZHEZbcbTIcZjERVICn9yq/pDFkTl95/AxzD1naBctN7YO68riM/gLSDY7sdrMby8hofADYuuqOA==}
 
   cacheable@2.5.0:
     resolution: {integrity: sha512-60cyAOytib/OzBw1JNSoSV/boK1AtHryDIjvVBk7XbN4ugfkM3+Sry7fEjNgPMGgOjuaZPAp8ruZ0Cxafwyq9g==}
@@ -660,6 +683,9 @@ packages:
 
   hookified@2.2.0:
     resolution: {integrity: sha512-p/LgFzRN5FeoD3DLS6bkUapeye6E4SI6yJs6KetENd18S+FBthqYq2amJUWpt5z0EQwwHemidjY5OqJGEKm5uA==}
+
+  ieee754@1.2.1:
+    resolution: {integrity: sha512-dcyqhDvX1C46lXZcVqCpK+FtMRQVdIMN6/Df5js2zouUsqG7I6sFxitIC+7KYK29KdXOLHdu9zL4sFnoVQnqaA==}
 
   ignore@5.3.2:
     resolution: {integrity: sha512-hsBTNUqQTDwkWtcdYI2i06Y/nUBEsNEDJKjWdigLvegy8kDuJAS8uRlpkkcQpyEXL0Z/pjDy5HBmMjRCJ2gq+g==}
@@ -1169,13 +1195,15 @@ snapshots:
       '@eslint/core': 1.2.1
       levn: 0.4.1
 
+  '@fastrd/harness-client@file:third_party/fastrd-harness-client-1.0.1.tgz': {}
+
   '@fastrd/harness-transport@0.1.2': {}
 
-  '@fastrd/ui-foundation@0.4.0': {}
+  '@fastrd/ui-foundation@0.5.0': {}
 
-  '@fastrd/ui-vue@0.4.0(vue@3.5.45(typescript@5.9.3))':
+  '@fastrd/ui-vue@0.5.0(vue@3.5.45(typescript@5.9.3))':
     dependencies:
-      '@fastrd/ui-foundation': 0.4.0
+      '@fastrd/ui-foundation': 0.5.0
       vue: 3.5.45(typescript@5.9.3)
     transitivePeerDependencies:
       - unocss
@@ -1219,6 +1247,8 @@ snapshots:
       '@emnapi/runtime': 2.0.0-beta.2
       '@tybys/wasm-util': 0.10.4
     optional: true
+
+  '@noble/hashes@2.4.0': {}
 
   '@oxc-project/types@0.156.0': {}
 
@@ -1515,11 +1545,18 @@ snapshots:
 
   balanced-match@4.0.4: {}
 
+  base64-js@1.5.1: {}
+
   boolbase@1.0.0: {}
 
   brace-expansion@5.0.13:
     dependencies:
       balanced-match: 4.0.4
+
+  buffer@6.0.3:
+    dependencies:
+      base64-js: 1.5.1
+      ieee754: 1.2.1
 
   cacheable@2.5.0:
     dependencies:
@@ -1681,6 +1718,8 @@ snapshots:
   hookified@1.15.1: {}
 
   hookified@2.2.0: {}
+
+  ieee754@1.2.1: {}
 
   ignore@5.3.2: {}
 

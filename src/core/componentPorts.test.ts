@@ -10,7 +10,7 @@ import { defaultLayoutOptions, layoutContainer } from './layout'
 import { diffFigures } from './figureDiff'
 import { exportSvg } from './svg'
 import { harnessPrompt, parseHarnessResponse } from './harness'
-import { createEditor } from '../composables/useEditor'
+import { createEditor } from '../testing/editor'
 import { expandStructure } from './expandStructure'
 import { catalogueAsset } from './catalogue'
 let scope:ReturnType<typeof effectScope>

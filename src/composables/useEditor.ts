@@ -1,3 +1,5 @@
+import {activeProject} from '../product/context'
+import {productAPI,projectURL,type ProductProject} from '../product/api'
 import {editableFigure} from '../core/editableFigure'
 import {canvasNodeTextStyle,canvasContainerTextStyle} from '../core/typography'
 import {moveEdgeWaypoint,removeEdgeWaypoint} from '../core/edgeWaypoints'
@@ -42,8 +44,8 @@ import type { ChartDataset } from '../core/chartDataset'
 export type TextEditField = 'label' | 'description' | `structure:${number}`
 type MaterialPanel = 'components' | 'layers' | 'styles' | 'references' | 'icons' | 'palettes' | 'gallery'
 
-const STORAGE_KEY = 'fastfigure.project.v2'
-export function createEditor() {
+
+export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(figure:FigureDocument)=>boolean}) {
   const libraryDrag=createLibraryDrag()
   const figure = ref<FigureDocument>(editableFigure(createExample()))
   const root = computed(() => rootContainer(figure.value))
@@ -105,10 +107,8 @@ export function createEditor() {
     evidenceRegion.value = evidence?.image && evidence.image.sha256 === activeReference.value?.sha256 ? clone(evidence.image.region) : { ...wholeImage }
   })
   let dragBefore: FigureDocument | null = null
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY)
-    if (stored) figure.value = editableFigure(JSON.parse(stored))
-  } catch { storageError.value = '本地工程未能读取，已打开示例。原存储尚未覆盖。' }
+  if(storage){const initial=storage.read();if(initial)figure.value=editableFigure(initial)}
+  else if(activeProject.value?.payload.figure) figure.value=editableFigure(activeProject.value.payload.figure)
   watch(figure, () => { saved.value = false }, { deep: true, flush: 'sync' })
   function commit(before: FigureDocument) {
     if (JSON.stringify(before) === JSON.stringify(figure.value)) return
@@ -437,9 +437,21 @@ export function createEditor() {
     if (!next) return
     past.value.push(clone(figure.value)); figure.value = next; future.value = future.value.slice(0, -1); selectedId.value = 'stage'
   }
-  function save() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(figure.value)); saved.value = true; storageError.value = ''; notice.value = '工程已保存到当前浏览器'; return true }
-    catch { saved.value = false; storageError.value = '本地保存失败，请导出工程文件保存。'; notice.value = storageError.value; return false }
+  let saving=false
+  function save(): boolean|Promise<boolean> {
+    if(storage){try{saved.value=storage.save(figure.value);storageError.value='';return saved.value}catch{saved.value=false;storageError.value='保存失败';return false}}
+    return persistProject()
+  }
+  async function persistProject() {
+    if(saving)return false
+    saving=true
+    try {
+      const project=activeProject.value;if(!project)throw new Error('请从管理台打开项目')
+      const snapshot=JSON.stringify(figure.value)
+      const next=await productAPI<ProductProject>(projectURL(),{method:'PUT',body:JSON.stringify({name:figure.value.title||project.name,revision:project.revision,payload:{figure:JSON.parse(snapshot)},archived:false})})
+      activeProject.value=next;saved.value=JSON.stringify(figure.value)===snapshot;storageError.value='';notice.value='工程已保存到云端';return true
+    } catch(error){saved.value=false;storageError.value=error instanceof Error?error.message:'保存失败';notice.value=storageError.value;return false}
+    finally{saving=false}
   }
   function importProject(text: string) {
     if (new TextEncoder().encode(text).length > maxProjectBytes) throw new Error('工程文件过大，限制为 8 MB')

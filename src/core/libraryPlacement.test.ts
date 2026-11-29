@@ -1,6 +1,6 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import {effectScope} from 'vue'
-import {createEditor} from '../composables/useEditor'
+import {createEditor} from '../testing/editor'
 import {createLibraryDrag} from '../composables/useLibraryDrag'
 import {captureComponent} from './assets'
 import {clone,createBlank,parseDocument} from './model'

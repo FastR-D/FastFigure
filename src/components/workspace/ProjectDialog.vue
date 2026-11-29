@@ -12,10 +12,10 @@ const editor = useEditor(), title = ref(''), error = ref('')
 let operation = 0
 function close() { operation++; emit('close') }
 watch(() => props.open, open => { operation++; if (open) { title.value = editor.figure.value.title; error.value = '' } })
-function save() {
+async function save() {
   if (!title.value.trim()) { error.value = '请输入工程名称'; return }
   editor.update(doc => { doc.title = title.value.trim() })
-  if (!editor.save()) { error.value = editor.storageError.value; return }
+  if (!await editor.save()) { error.value = editor.storageError.value; return }
   close()
 }
 function loadExample() {

@@ -4,16 +4,19 @@
 
 ## 本地运行
 
-需要 Node.js 22.18+ 和 pnpm 10。项目不使用 monorepo。
+产品服务需要 Go 1.26 与 PostgreSQL；前端开发需要 Node.js 22.18+ 和 pnpm 10。FastCAS 登录、管理台、管理员权限和项目存储由 Go 负责，图形生成编排与交互校验在浏览器运行，Go 在持久化边界再次校验图结构。生产运行不需要 TypeScript 服务进程。
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
+# 按 .env.example 将环境变量注入 shell 或服务管理器
+pnpm dev:server
+# 另一个终端
 pnpm dev
 ```
 
-访问 `http://127.0.0.1:5178`。`pnpm build` 生成 `dist`，`pnpm preview` 在 4178 端口预览构建结果。
+前端开发地址为 `http://127.0.0.1:5179`，代理 Go API（5178）。`pnpm build` 生成 `dist/` 和 `bin/fastfigure`，生产通过 `bin/fastfigure` 同时提供页面和 API。产品入口、登录、管理台与部署说明见 [产品部署](docs/product-deployment.md)。
 
-共享包从官方 npm registry 消费：`@fastrd/ui-foundation`、`@fastrd/ui-vue`、`@fastrd/harness-transport` 均精确锁定 `0.1.2`。安装使用 `pnpm install --frozen-lockfile --registry=https://registry.npmjs.org/`；更新锁前先用 `npm view <包名>@0.1.2 version dist --json --registry=https://registry.npmjs.org/` 确认版本、tarball 和 provenance。发布尚未可用时等待发布完成，不切换到 GitHub tarball。
+FastUI 的 `@fastrd/ui-foundation`、`@fastrd/ui-vue` 精确锁定 `0.5.0`。Harness 使用 `@fastrd/harness-client`，可连接本地 Runtime，或由 Go 转发当前用户 FastCAS 凭据到 AgentHost；客户端源码来自 FastR-D/Fastharness，当前构建产物随 `third_party/` 一起固定版本。
 
 ## 当前功能
 

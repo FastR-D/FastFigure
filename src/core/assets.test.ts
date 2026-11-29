@@ -1,3 +1,4 @@
+import {activatePrivateCache,privateCache} from './privateCache'
 import {editableFigure} from './editableFigure'
 import {createDetailInset} from './detailInset'
 import {applyMaterialEdits} from './materialEditing'
@@ -15,7 +16,7 @@ import { captureComponent, componentDocument, importComponentText, instantiateCo
 import { clone, createBlank, createExample, parseDocument, rootContainer } from './model'
 import { contentBounds, contains, groupObjects, moveObjects, resolveStyle } from './geometry'
 import { createComponentLibrary, LIBRARY_KEY } from '../composables/useComponentLibrary'
-import { createEditor } from '../composables/useEditor'
+import { createEditor } from '../testing/editor'
 import { exportSvg } from './svg'
 import {nodeVisual} from './svg'
 import {catalogueAsset,composeCatalogue,describeCatalogue,componentInstanceSchema} from './catalogue'
@@ -32,6 +33,7 @@ let storage: Map<string, string>, scope: ReturnType<typeof effectScope>
 beforeEach(() => {
   storage = new Map(); scope = effectScope()
   vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) })
+  activatePrivateCache('alice', 'project-one')
 })
 afterEach(() => { scope.stop(); vi.unstubAllGlobals() })
 const pipeline = () => buildRecipe('pipeline', { stages: 2, direction: 'row' })
@@ -630,9 +632,9 @@ describe('personal component persistence and editor history', () => {
     vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key), setItem: () => { throw new Error('quota') } })
     expect(() => library.importFile(JSON.stringify(pipeline()))).toThrow('保存失败')
     expect(library.assets.value).toEqual(previous)
-    storage.set(LIBRARY_KEY, '{corrupt')
+    storage.set(privateCache(LIBRARY_KEY,'user').key!, '{corrupt')
     const corrupt = createComponentLibrary()
-    expect(corrupt.error.value).toContain('读取失败'); expect(storage.get(LIBRARY_KEY)).toBe('{corrupt')
+    expect(corrupt.error.value).toContain('读取失败'); expect(storage.get(privateCache(LIBRARY_KEY,'user').key!)).toBe('{corrupt')
   })
   it('treats new-canvas insertion as one undoable change and preserves personal assets and component provenance on reload', () => {
     const e = scope.run(createEditor)!, original = clone(e.figure.value), asset = pipeline()

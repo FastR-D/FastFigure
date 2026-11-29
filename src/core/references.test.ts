@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
-import { createEditor } from '../composables/useEditor'
+import { createEditor } from '../testing/editor'
 import { captureComponent, componentDocument, instantiateComponent, parseAsset } from './assets'
 import { clone, createExample, parseDocument, referenceImageSchema, type ReferenceImage } from './model'
 import { exportSvg } from './svg'

@@ -6,7 +6,7 @@ import { catalogueAsset, composeCatalogue, describeCatalogue } from './catalogue
 import { captureComponent, componentDocument, importComponentText, instantiateComponent } from './assets'
 import { bounds, contentBounds, contains, groupObjects, moveObjects, resizeObject, ungroupObject, resolveStyle } from './geometry'
 import { movePathPoint, pathPoints } from './paths'
-import { createEditor } from '../composables/useEditor'
+import { createEditor } from '../testing/editor'
 import { diffFigures } from './figureDiff'
 import { edgePath, exportSvg, nodeVisual } from './svg'
 import { defaultPaletteId } from '../data/materials'

@@ -8,7 +8,7 @@ import {routeFigure} from './routing'
 import {addComponentPort} from './componentPorts'
 import {internalContainerEdges,setContainerEdgeRouting} from './edgeRouting'
 import {catalogueAsset,componentInstanceSchema,composeCatalogue} from './catalogue'
-import {createEditor} from '../composables/useEditor'
+import {createEditor} from '../testing/editor'
 afterEach(()=>vi.unstubAllGlobals())
 const counts={inputs:3,hiddenLayers:2,hidden:3,outputs:2}
 function nested(){

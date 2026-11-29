@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {figureFetch} from '../../generation/api'
+
 import {computed,defineAsyncComponent,onBeforeUnmount,ref} from 'vue'
 import { Box,Button,Disclosure,DisclosureTrigger,Text,TextArea} from '@fastrd/ui-vue'
 import { ErrorMessage } from '../ui'
@@ -18,7 +20,7 @@ async function rawEvidence(){
   const id=props.report.selection?.evidenceRunId;if(!id||opening.value)return
   const request=++epoch;opening.value='evidence';error.value=''
   try{
-    const response=await fetch(`/api/harness/runs/${id}/selection-evidence`);if(!response.ok)throw new Error('本轮筛选原始记录不可用，服务重启或清理后不再保留')
+    const response=await figureFetch(`/api/harness/runs/${id}/selection-evidence`);if(!response.ok)throw new Error('本轮筛选原始记录不可用，服务重启或清理后不再保留')
     const value=selectionEvidenceSchema.parse(await response.json()),digest=async(text:string)=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))].map(byte=>byte.toString(16).padStart(2,'0')).join('')
     if(value.runId!==id||await digest(value.prompt)!==props.report.selection?.promptSha256||value.promptSha256!==props.report.selection?.promptSha256||value.response!==undefined&&(await digest(value.response)!==props.report.selection?.responseSha256||value.responseSha256!==props.report.selection?.responseSha256))throw new Error('筛选原始记录与本轮指纹不符')
     if(request===epoch)evidence.value=value

@@ -1,3 +1,4 @@
+import {privateCache} from '../core/privateCache'
 import { ref } from 'vue'
 import { z } from 'zod'
 import { clone, rootContainer } from '../core/model'
@@ -8,9 +9,10 @@ const librarySchema = z.object({ version: z.literal(1), assets: z.array(componen
   if (new Set(value.assets.map(a => a.id)).size !== value.assets.length) ctx.addIssue({ code: 'custom', message: '组件 ID 重复' })
 })
 export function createComponentLibrary() {
+  const cache = privateCache(LIBRARY_KEY, 'user')
   const assets = ref<ComponentAsset[]>([]), error = ref(''), deleted = ref<ComponentAsset | null>(null)
   try {
-    const stored = localStorage.getItem(LIBRARY_KEY)
+    const stored = cache.read()
     if (stored) {
       if (stored.length > 4_000_000) throw new Error('组件库过大')
       assets.value = librarySchema.parse(JSON.parse(stored)).assets
@@ -19,7 +21,7 @@ export function createComponentLibrary() {
   function persist(next: ComponentAsset[]) {
     const library = librarySchema.parse({ version: 1, assets: next }), text = JSON.stringify(library)
     if (text.length > 4_000_000) throw new Error('本地组件库已满，请先导出并移除部分组件')
-    try { localStorage.setItem(LIBRARY_KEY, text) }
+    try { cache.write(text) }
     catch { throw new Error('组件保存失败，浏览器存储空间不足或不可用。请导出组件文件。') }
     assets.value = library.assets; error.value = ''
   }

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {figureFetch} from '../../generation/api'
+
 import {computed,onBeforeUnmount,ref} from 'vue'
 import { Box,Button,Header,Heading,Image,Modal,ModalBody,Text} from '@fastrd/ui-vue'
 import { ErrorMessage } from '../ui'
@@ -10,7 +12,7 @@ function close(){request?.abort();open.value=false;if(source.value)URL.revokeObj
 async function inspect(){
   close();zoom.value=false;open.value=true;loading.value=true;error.value='';const controller=new AbortController();request=controller
   try{
-    const response=await fetch(`/api/harness/runs/${props.runId}/${props.selectionPage?`selection-previews/${props.selectionPage}`:'catalogue-image'}`,{signal:controller.signal});if(!response.ok)throw new Error('本轮组件图谱已清理或不可用，目录与指纹仍保留')
+    const response=await figureFetch(`/api/harness/runs/${props.runId}/${props.selectionPage?`selection-previews/${props.selectionPage}`:'catalogue-image'}`,{signal:controller.signal});if(!response.ok)throw new Error('本轮组件图谱已清理或不可用，目录与指纹仍保留')
     const blob=await response.blob(),bytes=await blob.arrayBuffer(),digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');if(controller.signal.aborted)return
     if(digest!==props.info.sha256)throw new Error('组件图谱指纹不符，已停止显示')
     const bitmap=await createImageBitmap(blob),valid=bitmap.width===props.info.width&&bitmap.height===props.info.height;bitmap.close();if(!valid)throw new Error('组件图谱像素尺寸不符，已停止显示')

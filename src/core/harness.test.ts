@@ -1,3 +1,4 @@
+import {activatePrivateCache} from './privateCache'
 import {editableFigure} from './editableFigure'
 import { createFigurePreviewDelta } from './figurePreview';
 import {routeFigure,segmentsCross} from './routing'
@@ -5,8 +6,9 @@ import {pathPoints} from './paths'
 import {createCallouts} from './callouts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
-import { createEditor } from '../composables/useEditor'
-import { createHarness } from '../composables/useHarness'
+import { createEditor } from '../testing/editor'
+import { createHarness as productionHarness } from '../composables/useHarness'
+const createHarness:typeof productionHarness=(editor)=>productionHarness(editor,{fetch:(...args)=>fetch(...args),events:class {constructor(url:string){return new EventSource(url)}} as unknown as typeof import('../generation/api').FigureEvents})
 import { clone, createBlank, createExample as sourceExample, type FigureDocument } from './model'
 import { harnessPrompt,parseHarnessResponse, type HarnessEvent, type HarnessTurn } from './harness'
 import {figurePatchKey} from './figurePatch.ts'
@@ -45,6 +47,7 @@ let scope: ReturnType<typeof effectScope>
 beforeEach(() => {
   const storage = new Map<string, string>()
   vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v) })
+  activatePrivateCache('alice','paper')
   vi.stubGlobal('EventSource', Source); Source.all = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
     if (url.endsWith('/sessions')) return new Response(JSON.stringify(options?.method === 'POST' ? { id: sessionId, kind: 'codex', title: 'Test', createdAt: new Date().toISOString() } : []))

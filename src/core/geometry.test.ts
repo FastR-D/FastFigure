@@ -1,7 +1,7 @@
 import {editableFigure} from './editableFigure'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
-import { createEditor } from '../composables/useEditor'
+import { createEditor } from '../testing/editor'
 import { clone, createBlank,createExample, parseDocument, type FigureDocument } from './model'
 import {createCallouts,calloutTargets} from './callouts'
 import {reflowCallouts,existingCalloutTargets} from './calloutReflow'
