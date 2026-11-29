@@ -2,6 +2,7 @@
 import {clearPrivateCacheIdentity,announcePrivateCacheIdentity} from '../core/privateCache'
 import {Aside,Box,Button,Description,DescriptionList,Field,Footer,Form,Header,Heading,Link,List,ListItem,Main,Modal,Nav,Select,Table,TableBody,TableCell,TableHead,TableHeader,TableRow,Term,Text,TextField} from '@fastrd/ui-vue'
 import {computed,onMounted,ref} from 'vue'
+import {colorMode,resolvedColorMode} from '../colorMode'
 import {productAPI,type ProductUser,type ProductProject} from './api'
 import ProductIcon from './ProductIcon.vue'
 import './portal.css'
@@ -9,7 +10,8 @@ import './product-font'
 const props=defineProps<{name:string;description:string;kind:'figure'|'ppt'}>()
 type Tab='projects'|'archive'|'account'|'users'|'settings'|'audit'
 const user=ref<ProductUser|null>(null),projects=ref<ProductProject[]>([]),users=ref<ProductUser[]>([]),audit=ref<{id:number;action:string;target:string;createdAt:string}[]>([])
-const registration=ref(true),error=ref(''),notice=ref(''),loading=ref(true),busy=ref(false),projectName=ref(''),tab=ref<Tab>('projects'),search=ref(''),sort=ref('recent'),createOpen=ref(false),dark=ref(false)
+const registration=ref(true),error=ref(''),notice=ref(''),loading=ref(true),busy=ref(false),projectName=ref(''),tab=ref<Tab>('projects'),search=ref(''),sort=ref('recent'),createOpen=ref(false)
+const dark=computed(()=>resolvedColorMode.value==='dark')
 const landing=computed(()=>location.pathname==='/'),login=computed(()=>location.pathname==='/login')
 const loginURL='/api/auth/fastcas/login?returnTo='+encodeURIComponent('/panel')
 const noun=computed(()=>props.kind==='figure'?'图件':'演示文稿')
@@ -42,12 +44,12 @@ function auditLabel(action:string){return ({'user.update':'更新用户权限','
 onMounted(refresh)
 </script>
 <template>
- <Box class="product-shell" :class="{'product-public':landing||login,'product-dark':dark}">
+ <Box class="product-shell" :class="{'product-public':landing||login}">
   <Header class="product-header">
    <Link class="product-wordmark" href="/"><Text class="product-brand-symbol"><ProductIcon :name="kind" :size="20" /></Text><Text>{{ name }}</Text></Link>
    <Nav aria-label="产品导航" class="product-header-actions">
     <Link class="product-family-link" href="https://fastrd.io">FastResearch <Text aria-hidden="true">↗</Text></Link>
-    <Button variant="quiet" size="sm" class="product-icon-button" :aria-label="dark?'切换浅色模式':'切换深色模式'" @click="dark=!dark"><ProductIcon :name="dark?'sun':'moon'" :size="17" /></Button>
+    <Button variant="quiet" size="sm" class="product-icon-button" :aria-label="dark?'切换浅色模式':'切换深色模式'" @click="colorMode.setMode(dark?'light':'dark')"><ProductIcon :name="dark?'sun':'moon'" :size="17" /></Button>
     <Link v-if="landing||login" class="product-header-login" :href="user?'/panel':'/login'">{{ user?'我的项目':'登录' }}</Link>
     <Button v-else-if="user" variant="quiet" size="sm" class="product-account-button" @click="changeTab('account')"><Text class="product-avatar">{{ (user.name||'U').slice(0,1) }}</Text><Text>{{ user.name||'我的账户' }}</Text></Button>
    </Nav>
