@@ -1,3 +1,6 @@
+import {syncCloudPreference} from './syncCloudPreference'
+import {privateCache} from '../core/privateCache'
+import {figureFetch,FigureEvents} from '../generation/api'
 import { selectedReferenceInputs,referenceSelectionSchema,type ReferenceSelection,type ReferencePurpose } from '../core/referenceInputs'
 import { computed, ref, shallowRef, watch } from 'vue'
 import {applyFigurePreviewDelta} from '../core/figurePreview'
@@ -27,7 +30,7 @@ class HarnessApiError extends Error {constructor(readonly status:number,message:
 
 const runSnapshotSchema = z.object({ id: z.uuid(), sessionId: z.uuid(), status: z.enum(['running','completed','failed','cancelled']),
   baseFigure: figureDocumentSchema,canvasBaseline:figureDocumentSchema, content: z.string(), events: z.array(harnessEventSchema), summary: harnessTurnSchema })
-export function createHarness(editor: Editor) {
+export function createHarness(editor: Editor,transport={fetch:figureFetch,events:FigureEvents}) {
   const statuses = ref<HarnessStatus[]>([]), sessions = ref<HarnessSession[]>([]), selectedSessionId = ref(''), kind = ref<HarnessKind>('codex')
   const models = ref({ codex: '', claude: '' })
   const selectedReferences=computed(()=>editor.figure.value.references.flatMap(ref=>{const choice=referenceSelections.value.find(r=>r.id===ref.id);return choice?[choice]:[]}))
@@ -77,18 +80,20 @@ export function createHarness(editor: Editor) {
   const status = computed(() => statuses.value.find(s => s.kind === kind.value))
   const busy = computed(() => sending.value || runStatus.value === 'running'||planRunning.value)
   const locked = computed(() => busy.value || preparingImage.value||planPreparing.value || reviewSync.value || !!reviewError.value)
-  let source: EventSource | undefined, lastSequence = 0, epoch = 0, disposed = false
+  let source: FigureEvents | undefined, lastSequence = 0, epoch = 0, disposed = false
   let planTimer:ReturnType<typeof setTimeout>|undefined,planFetching=false
+  const settingsCache=privateCache('fastfigure.harness.settings', 'user')
   try {
-    const settings = JSON.parse(localStorage.getItem('fastfigure.harness.settings') ?? '{}') as Record<string, unknown>
+    const settings = JSON.parse(settingsCache.read() ?? '{}') as Record<string, unknown>
     if (settings.kind === 'codex' || settings.kind === 'claude') kind.value = settings.kind
     for (const provider of ['codex','claude'] as const) if (typeof settings[provider] === 'string') models.value[provider] = settings[provider].slice(0, 100)
   } catch { /* Invalid local preferences do not affect the figure. */ }
-  watch([kind, models], () => { try { localStorage.setItem('fastfigure.harness.settings', JSON.stringify({ kind: kind.value, ...models.value })) } catch { /* Optional preferences. */ } }, { deep: true })
+  watch([kind, models], () => { try { settingsCache.write( JSON.stringify({ kind: kind.value, ...models.value })) } catch { /* Optional preferences. */ } }, { deep: true })
+  syncCloudPreference('harness-settings',()=>({kind:kind.value,...models.value}),settings=>{if(settings.kind==='codex'||settings.kind==='claude')kind.value=settings.kind;for(const provider of ['codex','claude'] as const)if(typeof settings[provider]==='string')models.value[provider]=settings[provider].slice(0,100)},error)
   async function api(path: string, body?: unknown, method = 'POST',signal?:AbortSignal): Promise<unknown> {
-    const response = await fetch(`/api/harness${path}`, body !== undefined ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),...(signal?{signal}:{}) } : signal?{signal}:{})
+    const response = await transport.fetch(`/api/harness${path}`, body !== undefined ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),...(signal?{signal}:{}) } : signal?{signal}:{})
     let value: unknown
-    try { value = await response.json() } catch { throw new Error('本地 Harness 接口不可用，请通过 pnpm dev 或 pnpm preview 运行') }
+    try { value = await response.json() } catch { throw new Error('云端 Harness 接口不可用，请刷新或重新登录') }
     if (!response.ok) throw new HarnessApiError(response.status,z.object({ error: z.string() }).safeParse(value).data?.error ?? 'Harness 请求失败')
     return value
   }
@@ -171,7 +176,7 @@ export function createHarness(editor: Editor) {
   }
   function follow(id: string) {
     disconnect()
-    const stream = new EventSource(`/api/harness/runs/${id}/events?after=${lastSequence}`)
+    const stream = new transport.events(`/api/harness/runs/${id}/events?after=${lastSequence}`)
     source = stream
     stream.onopen = () => { connection.value = '' }
     let recovering = false

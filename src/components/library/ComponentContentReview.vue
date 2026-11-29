@@ -30,7 +30,7 @@ async function inspect(id:string){
       <Button v-for="record in review.records" :key="record.id" size="xs" :disabled="!!loading" :aria-pressed="candidate?.record.id===record.id" :aria-label="`对比相同图形 ${record.name}`" @click="inspect(record.id)">{{ record.name }} · {{ record.archivedAt?'已归档':'当前素材' }}</Button>
     </Box>
     <Text v-if="batchOf" class="muted-caption">与本批「{{ batchOf }}」的图形内容相同，快照身份各自保留。</Text>
-    <Text v-if="review?.index.remaining" class="muted-caption" aria-live="polite">本机图形索引核对进度：{{ review.index.total-review.index.remaining }} / {{ review.index.total }}。尚未核对的快照不计入当前结果。</Text>
+    <Text v-if="review?.index.remaining" class="muted-caption" aria-live="polite">云端图形索引核对进度：{{ review.index.total-review.index.remaining }} / {{ review.index.total }}。尚未核对的快照不计入当前结果。</Text>
     <Text v-if="review?.index.unreadable" class="error-text">{{ review.index.unreadable }} 个快照暂不可读，本次核对未覆盖全部素材。</Text>
     <ErrorMessage v-if="error||readError" class="error-text" :message="error||readError" />
     <Text v-if="review&&!review.total&&!batchOf&&!review.index.remaining&&!review.index.unreadable&&!error" class="muted-caption">核对时未发现其他相同图形快照。</Text>

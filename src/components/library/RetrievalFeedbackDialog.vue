@@ -41,7 +41,7 @@ function backup(){if(sample.value?.revisions.length)downloadFile(`retrieval-feed
 </script>
 <template>
   <Modal :open="open" size="xl" label="素材适用性反馈" class="retrieval-feedback-dialog" @close="emit('close')">
-    <Header><Box><Heading>{{ sample?.context.asset.name??'素材适用性反馈' }}</Heading><Text class="muted-caption">反馈保存在本机，包含检索时的完整要求与冻结图元；用于积累样本，不会自动改图、排序或训练模型。</Text></Box><IconButton icon="close" label="关闭素材反馈" @click="emit('close')" /></Header>
+    <Header><Box><Heading>{{ sample?.context.asset.name??'素材适用性反馈' }}</Heading><Text class="muted-caption">反馈保存在云端，包含检索时的完整要求与冻结图元；用于积累样本，不会自动改图、排序或训练模型。</Text></Box><IconButton icon="close" label="关闭素材反馈" @click="emit('close')" /></Header>
     <ModalBody>
       <Text v-if="loading" class="muted-caption">正在核对素材与反馈指纹…</Text>
       <Box v-if="sample" class="retrieval-feedback-layout">

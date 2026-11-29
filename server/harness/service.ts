@@ -31,7 +31,8 @@ import {componentImageQueryPrompt,parseComponentImageAnalysis,componentImageSear
 import type {ReconstructionImage} from '../../src/core/reconstructionContract.ts'
 import {componentRecipes} from '../../src/data/recipes.ts'
 import {parseRepositorySelection,repositorySelectionPrompt} from '../../src/core/repositorySelection.ts'
-import { ClaudeAdapter, CodexAdapter, type HarnessAdapter } from './adapters.ts'
+import { type HarnessAdapter } from './adapters.ts'
+import { ClientAdapter } from './client-adapter.ts'
 import type { FigureDocument } from '../../src/core/model.ts'
 import { parseReconstructionResponse, reconstructionCandidateGroup, referenceForReconstruction, repairContext, validateReconstructionImage } from '../../src/core/reconstruction.ts'
 import { repairContentChanged,repairPlanInputSchema,type RepairPlan,type RepairPlanInput } from '../../src/core/repairPlan.ts'
@@ -67,9 +68,7 @@ export interface Run {
   feedbackInherited?:FeedbackCandidate[]
 }
 export type AdapterFactory = (kind: HarnessKind) => HarnessAdapter
-export const defaultAdapterFactory: AdapterFactory = kind => kind === 'codex'
-  ? new CodexAdapter({ ...(process.env.FASTFIGURE_CODEX_COMMAND ? { command: process.env.FASTFIGURE_CODEX_COMMAND } : {}) })
-  : new ClaudeAdapter({ ...(process.env.FASTFIGURE_CLAUDE_COMMAND ? { command: process.env.FASTFIGURE_CLAUDE_COMMAND } : {}) })
+export const defaultAdapterFactory: AdapterFactory = kind => new ClientAdapter(kind)
 
 export class HarnessService {
   private sessions = new Map<string, Session>()

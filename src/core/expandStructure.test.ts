@@ -6,7 +6,7 @@ import { catalogueAsset, composeCatalogue, describeCatalogue } from './catalogue
 import { captureComponent, componentDocument, importComponentText, instantiateComponent } from './assets'
 import { bounds, contentBounds, contains, groupObjects, moveObjects, resizeObject, ungroupObject, resolveStyle } from './geometry'
 import { movePathPoint, pathPoints } from './paths'
-import { createEditor } from '../composables/useEditor'
+import { createEditor } from '../testing/editor'
 import { diffFigures } from './figureDiff'
 import { edgePath, exportSvg, nodeVisual } from './svg'
 import { defaultPaletteId } from '../data/materials'
@@ -37,7 +37,7 @@ describe('independent native structure objects',()=>{
     expect(result.document.nodes.find(n=>n.label==='Self-attention')).toBeTruthy()
     expect(diffFigures(before,result.document).changes.some(c=>c.id==='encoder'&&c.kind==='node')).toBe(true)
   })
-  it('moves a neuron with all five incident connectors, keeps unrelated paths unchanged and clamps attached endpoints',()=>{
+  it('moves a neuron with all five incident connectors, keeps unrelated paths unchanged and allows movement across the parent frame',()=>{
     const {document:doc}=expanded('mlp-block'),node=doc.nodes.find(n=>n.id.endsWith('neuron-1-0'))!,before=clone(doc)
     const incident=doc.nodes.filter(n=>n.path&&(n.path.start?.nodeId===node.id||n.path.end?.nodeId===node.id))
     expect(incident).toHaveLength(5)
@@ -51,7 +51,7 @@ describe('independent native structure objects',()=>{
     }
     const untouched=before.nodes.find(n=>n.path&&!incident.some(p=>p.id===n.id))!
     expect(doc.nodes.find(n=>n.id===untouched.id)).toEqual(untouched)
-    moveObjects(doc,[node.id],-10000,-10000);valid(doc)
+    moveObjects(doc,[node.id],-10000,-10000);expect(()=>parseDocument(doc)).not.toThrow();expect(node.x).toBe(0);expect(node.y).toBe(0)
   })
   it('moves a component once with its interface and all geometry, preserving external topology',()=>{
     const result=expandStructure(createExample(),'encoder'),doc=result.document,before=clone(doc)

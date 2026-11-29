@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {figureFetch} from '../../generation/api'
+
 import { computed,onBeforeUnmount,ref,useTemplateRef,watch } from 'vue'
 import { Box,Button,Field,Heading,Image,Text,TextField } from '@fastrd/ui-vue'
 import { ErrorMessage } from '../ui'
@@ -12,7 +14,7 @@ let request:AbortController|undefined
 function release(){if(sourceUrl.value)URL.revokeObjectURL(sourceUrl.value);if(candidateUrl.value)URL.revokeObjectURL(candidateUrl.value);sourceUrl.value='';candidateUrl.value=''}
 async function load(){request?.abort();const controller=new AbortController();request=controller;release();loading.value=true;imageError.value=''
   try{
-    const get=async(suffix:string)=>{const response=await fetch(`/api/harness/runs/${props.turn.id}/${suffix}`,{signal:controller.signal});if(!response.ok)throw new Error('本轮实际审阅图片已清理或暂不可读，问题报告仍保留');const blob=await response.blob();let bitmap:ImageBitmap;try{bitmap=await createImageBitmap(blob)}catch{throw new Error('本轮审阅图片无法解码，报告仍保留')}try{if(bitmap.width!==audit.value.sourceImage.width||bitmap.height!==audit.value.sourceImage.height)throw new Error('本轮审阅图片尺寸不符')}finally{bitmap.close()}return blob}
+    const get=async(suffix:string)=>{const response=await figureFetch(`/api/harness/runs/${props.turn.id}/${suffix}`,{signal:controller.signal});if(!response.ok)throw new Error('本轮实际审阅图片已清理或暂不可读，问题报告仍保留');const blob=await response.blob();let bitmap:ImageBitmap;try{bitmap=await createImageBitmap(blob)}catch{throw new Error('本轮审阅图片无法解码，报告仍保留')}try{if(bitmap.width!==audit.value.sourceImage.width||bitmap.height!==audit.value.sourceImage.height)throw new Error('本轮审阅图片尺寸不符')}finally{bitmap.close()}return blob}
     const [source,candidate]=await Promise.all([get('input-image'),get('candidate-image')]);if(!controller.signal.aborted){sourceUrl.value=URL.createObjectURL(source);candidateUrl.value=URL.createObjectURL(candidate)}
   }catch(e){if(!controller.signal.aborted)imageError.value=(e as Error).message}finally{if(request===controller)loading.value=false}
 }

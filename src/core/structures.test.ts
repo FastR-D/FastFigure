@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
-import { createEditor } from '../composables/useEditor'
+import { createEditor } from '../testing/editor'
 import { defaultPaletteId } from '../data/materials'
 import { catalogueAsset } from './catalogue'
 import { captureComponent, componentDocument, importComponentText, instantiateComponent } from './assets'

@@ -16,8 +16,8 @@ function select(id:string,event:Event){queue.choose(id,(event.target as HTMLInpu
 function exportReport(){downloadFile('fastfigure-import-report.json',JSON.stringify(queue.report(),null,2),'application/json')}
 </script>
 <template>
-  <Modal :open="open" label="批量导入本机素材" size="xl" class="component-batch-dialog" @close="emit('close')">
-    <Header><Box><Heading>批量导入本机素材</Heading><Text class="muted-caption">JSON 保留完整组件；SVG / draw.io 转为原生图元，多页文件逐页预览、选择后入库。</Text></Box><IconButton icon="close" label="收起批量导入" @click="emit('close')" /></Header>
+  <Modal :open="open" label="批量导入云端素材" size="xl" class="component-batch-dialog" @close="emit('close')">
+    <Header><Box><Heading>批量导入云端素材</Heading><Text class="muted-caption">JSON 保留完整组件；SVG / draw.io 转为原生图元，多页文件逐页预览、选择后入库。</Text></Box><IconButton icon="close" label="收起批量导入" @click="emit('close')" /></Header>
     <ModalBody>
       <Field><Text>JSON / SVG / draw.io · 最多 50 项（含页面），原文件单个 2 MB、合计 50 MB</Text><TextField type="file" multiple accept=".json,.svg,.drawio,.xml,application/json,image/svg+xml,application/xml" :disabled="queue.locked.value" aria-label="批量选择素材文件" @change="choose" /></Field>
       <Box class="component-batch-actions"><Button size="xs" :disabled="queue.locked.value||!queue.rows.value.length" @click="queue.selectClean">选择无提示项</Button><Button size="xs" variant="quiet" :disabled="queue.locked.value" @click="queue.deselect">取消选择</Button><Button v-if="counts.pending" size="xs" :disabled="queue.locked.value" @click="queue.preparePending">继续解析 {{ counts.pending }} 项</Button><Button size="xs" variant="quiet" :disabled="queue.locked.value||!queue.rows.value.length" @click="queue.clear">清空队列</Button><Button size="xs" variant="quiet" :disabled="!queue.rows.value.length" @click="exportReport">导出入库记录</Button></Box>

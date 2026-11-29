@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {figureFetch} from '../../generation/api'
+
 import {onBeforeUnmount,ref} from 'vue'
 import { Box,Button,Disclosure,DisclosureTrigger,Image,Text,TextArea} from '@fastrd/ui-vue'
 import { ErrorMessage } from '../ui'
@@ -10,7 +12,7 @@ async function inspect(kind:'image'|'evidence'){
   if(loading.value)return
   const token=++epoch;loading.value=true;error.value=''
   try{
-    const response=await fetch(`/api/harness/runs/${props.query.evidenceRunId}/${kind==='image'?'input-image':'image-query-evidence'}`,{signal:AbortSignal.timeout(20_000)})
+    const response=await figureFetch(`/api/harness/runs/${props.query.evidenceRunId}/${kind==='image'?'input-image':'image-query-evidence'}`,{signal:AbortSignal.timeout(20_000)})
     if(!response.ok)throw new Error('本轮裁片或分析记录已清理；已保存反馈中的裁片仍可查看')
     if(kind==='image'){
       const blob=await response.blob();if(blob.size>600_000||!['image/png','image/webp'].includes(blob.type))throw new Error('裁片格式或容量无效')

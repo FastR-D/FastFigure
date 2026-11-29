@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {figureFetch} from '../../generation/api'
+
 import { computed,onBeforeUnmount,ref } from 'vue'
 import { Box,Button,Disclosure,DisclosureTrigger,Footer,Header,Heading,Image,Modal,ModalBody,Text } from '@fastrd/ui-vue'
 import { ErrorMessage } from '../ui'
@@ -13,7 +15,7 @@ async function preview(info:ReferenceInputInfo){
   if(!props.runId||!props.available)return
   release();selected.value=info;loading.value=true;error.value='';const controller=new AbortController();request=controller
   try{
-    const response=await fetch(`/api/harness/runs/${props.runId}/references/${info.index}`,{signal:controller.signal});if(!response.ok)throw new Error('本轮参考图已清理或不可用，请重新发送需要的图片')
+    const response=await figureFetch(`/api/harness/runs/${props.runId}/references/${info.index}`,{signal:controller.signal});if(!response.ok)throw new Error('本轮参考图已清理或不可用，请重新发送需要的图片')
     const blob=await response.blob(),bytes=await blob.arrayBuffer();if(controller.signal.aborted)return
     const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('')
     if(info.inputSha256&&digest!==info.inputSha256)throw new Error('本轮参考图指纹不符，已停止显示')

@@ -1,0 +1,43 @@
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
+import {effectScope,ref,type EffectScope} from 'vue'
+import {activeAccess,activeProject,activeUser} from '../product/context'
+import {createEditor} from './useEditor'
+import {cloudLibrary} from './useCloudLibrary'
+import type {ProductProject} from '../product/api'
+const access={hasAccess:true,projectId:'cloud',projectName:'Cloud',myRole:'owner' as const,canRequestAccess:false,canRead:true,canWrite:true,canComment:true,canInvite:true,canManage:true,canUseHarness:true}
+const project:ProductProject={...access,id:'cloud',name:'Cloud',payload:{},revision:1,archived:false,updatedAt:'2026-11-29',ownerId:'u',ownerName:'User',teamId:'',teamName:'',visibility:'private',memberCount:1}
+let scope:EffectScope
+beforeEach(()=>{scope=effectScope();vi.useFakeTimers();vi.stubGlobal('location',{href:'http://localhost/workspace?project=cloud'});activeProject.value=structuredClone(project);activeAccess.value={...access};activeUser.value=null})
+afterEach(()=>{scope.stop();activeProject.value=null;activeAccess.value=null;activeUser.value=null;vi.useRealTimers();vi.unstubAllGlobals()})
+describe('cloud editor persistence',()=>{
+ it('debounces edits and saves the latest revision without depending on browser storage',async()=>{
+  const fetch=vi.fn(async(_url:string,init:RequestInit)=>Response.json({...project,...JSON.parse(init.body as string),revision:2}));vi.stubGlobal('fetch',fetch)
+  const editor=scope.run(()=>createEditor())!;editor.update(doc=>{doc.title='First'});await vi.advanceTimersByTimeAsync(1000);editor.update(doc=>{doc.title='Second'});await vi.advanceTimersByTimeAsync(1499);expect(fetch).not.toHaveBeenCalled();await vi.advanceTimersByTimeAsync(1)
+  expect(fetch).toHaveBeenCalledTimes(1);expect(JSON.parse(fetch.mock.calls[0]![1].body as string)).toMatchObject({name:'Second',revision:1});expect(editor.syncState.value).toBe('synced');expect(activeProject.value?.revision).toBe(2)
+ })
+ it('preserves a conflicted draft and protects it before reloading the cloud version',async()=>{
+  const fetch=vi.fn(async(url:string,init?:RequestInit)=>{if(init?.method==='PUT')return Response.json({error:'Conflict'},{status:409});if(url.endsWith('/checkpoints'))return Response.json({id:'saved-draft'});return Response.json({...project,revision:2})});vi.stubGlobal('fetch',fetch)
+  const editor=scope.run(()=>createEditor())!;editor.update(doc=>{doc.title='Unsaved'});await vi.advanceTimersByTimeAsync(1500);expect(editor.syncState.value).toBe('conflict');expect(editor.figure.value.title).toBe('Unsaved');await vi.advanceTimersByTimeAsync(10000);expect(fetch).toHaveBeenCalledTimes(1)
+  await editor.resolveConflict('checkpoint');const checkpoint=fetch.mock.calls.find(([url])=>url.endsWith('/checkpoints'))!;expect(JSON.parse(checkpoint[1]!.body as string).snapshot.figure.title).toBe('Unsaved');expect(editor.syncState.value).toBe('synced');expect(activeProject.value?.revision).toBe(2)
+ })
+ it('blocks editor, drag, history and save mutations for viewers',()=>{
+  activeAccess.value={...access,myRole:'viewer',canWrite:false,canComment:false,canInvite:false,canManage:false,canUseHarness:false}
+  const fetch=vi.fn();vi.stubGlobal('fetch',fetch);const editor=scope.run(()=>createEditor())!,before=JSON.stringify(editor.figure.value)
+  expect(editor.update(doc=>{doc.title='Blocked'})).toBe(false);editor.beginDrag();editor.moveSelection(25,25);editor.resize(300,300);editor.newProject('blank');editor.undo();expect(editor.save()).toBe(false);expect(JSON.stringify(editor.figure.value)).toBe(before);expect(fetch).not.toHaveBeenCalled()
+ })
+ it('reloads clean remote changes but never replaces dirty work',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({...project,revision:3})));const editor=scope.run(()=>createEditor())!;await editor.reloadCloud();expect(activeProject.value?.revision).toBe(3);editor.update(doc=>{doc.title='Draft'});vi.stubGlobal('fetch',vi.fn(async()=>Response.json({...project,revision:4})));await editor.reloadCloud();expect(editor.syncState.value).toBe('conflict');expect(editor.figure.value.title).toBe('Draft')
+ })
+})
+describe('cloud library migration',()=>{
+ it('migrates a warm cache only when the collection is absent and survives cache write failure',async()=>{
+  activeUser.value={id:'u',name:'U',email:'',subject:'u',role:'user',enabled:true};const assets=ref([{id:'legacy'}]),error=ref('')
+  const fetch=vi.fn(async(_url:string,init?:RequestInit)=>Response.json(init?.method==='PUT'?{revision:1}:[]));vi.stubGlobal('fetch',fetch)
+  const cloud=cloudLibrary('components',assets,error,value=>(value as {assets:{id:string}[]}).assets,()=>{throw new Error('quota')});await vi.waitFor(()=>expect(cloud.ready.value).toBe(true));expect(fetch).toHaveBeenCalledTimes(2);expect(JSON.parse(fetch.mock.calls[1]![1]!.body as string).data.assets).toEqual([{id:'legacy'}])
+  cloud.persist([{id:'new'}]);await vi.waitFor(()=>expect(fetch).toHaveBeenCalledTimes(3));expect(error.value).toBe('')
+ })
+ it('treats an existing cloud collection as authoritative rather than resurrecting deleted cached assets',async()=>{
+  activeUser.value={id:'u',name:'U',email:'',subject:'u',role:'user',enabled:true};const assets=ref([{id:'deleted'}]),error=ref('');const fetch=vi.fn(async()=>Response.json([{id:'collection',revision:4,data:{assets:[]}}]));vi.stubGlobal('fetch',fetch)
+  const cloud=cloudLibrary('styles',assets,error,value=>(value as {assets:{id:string}[]}).assets,()=>{});await vi.waitFor(()=>expect(cloud.ready.value).toBe(true));expect(assets.value).toEqual([]);expect(fetch).toHaveBeenCalledTimes(1)
+ })
+})

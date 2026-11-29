@@ -84,7 +84,7 @@ onBeforeUnmount(harness.dispose)
       <Box class="assistant-settings">
       <Box class="assistant-setting-grid"><Field><Text>Harness</Text><Select :value="harness.kind.value" :disabled="harness.locked.value || harness.loading.value" :options="[{value:'codex',label:'Codex'}, {value:'claude',label:'Claude'}]" size="sm" aria-label="Harness 类型" @change="harness.setKind($event as HarnessKind)" /></Field><Field><Text>模型</Text><TextField v-model="harness.model.value" :disabled="harness.locked.value" maxlength="100" aria-label="Harness 模型" placeholder="CLI 默认模型" /></Field></Box>
       <Box class="harness-status"><Icon :name="harness.status.value?.state === 'ready' ? 'check' : 'info'" /><Text>{{ harness.loading.value ? '正在连接…' : harness.status.value?.state === 'ready' ? 'CLI 可用' : 'CLI 不可用' }}</Text><IconButton icon="refresh" label="重新检测 Harness" :disabled="harness.loading.value || harness.locked.value" @click="harness.refresh" /></Box>
-      <Text class="muted-caption">{{ harness.status.value?.version }} · {{ harness.status.value?.message || '使用本机 CLI 登录与模型配置' }}</Text>
+      <Text class="muted-caption">{{ harness.status.value?.version }} · {{ harness.status.value?.message || '使用云端 CLI 登录与模型配置' }}</Text>
       <Disclosure>
         <DisclosureTrigger size="xs">素材检索</DisclosureTrigger><Box class="assistant-retrieval-settings">
         <Field class="checkbox-field"><TextField type="checkbox" :checked="harness.catalogueMode.value==='auto'" :disabled="harness.locked.value" aria-label="按要求自动推荐组件" @change="harness.catalogueMode.value=($event.target as HTMLInputElement).checked?'auto':'none'" /><Text>按要求自动推荐组件</Text></Field>

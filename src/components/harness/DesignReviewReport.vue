@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {figureFetch} from '../../generation/api'
+
 import {computed,onBeforeUnmount,ref,useTemplateRef,watch} from 'vue'
 import { Box,Button,Heading,Image,Text} from '@fastrd/ui-vue'
 import { ErrorMessage } from '../ui'
@@ -13,7 +15,7 @@ function release(){if(url.value)URL.revokeObjectURL(url.value);url.value=''}
 async function load(){
   request?.abort();const controller=new AbortController();request=controller;release();loading.value=true;error.value=''
   try{
-    const response=await fetch(`/api/harness/runs/${props.turn.id}/candidate-image`,{signal:controller.signal});if(!response.ok)throw new Error('本轮实际图片已清理或暂不可读，报告仍保留')
+    const response=await figureFetch(`/api/harness/runs/${props.turn.id}/candidate-image`,{signal:controller.signal});if(!response.ok)throw new Error('本轮实际图片已清理或暂不可读，报告仍保留')
     const blob=await response.blob(),bytes=await blob.arrayBuffer(),hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('')
     if(hash!==info.value.imageSha256)throw new Error('本轮审阅图片指纹不符')
     const bitmap=await createImageBitmap(blob);try{if(bitmap.width!==info.value.width||bitmap.height!==info.value.height)throw new Error('本轮审阅图片尺寸不符')}finally{bitmap.close()}

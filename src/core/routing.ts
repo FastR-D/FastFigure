@@ -1,9 +1,9 @@
 import {edgeWaypointPoints,orthogonalThroughPoints} from './edgeWaypoints.ts'
-import { anchor, type FigureDocument, type FigureEdge, type Port } from './model.ts'
-import { ancestors, commonContainer, contentBounds, type Rect } from './geometry.ts'
+import { anchor, type FigureDocument, type FigureEdge, type FigureNode, type Port } from './model.ts'
+import { ancestors, commonContainer, contentBounds, findObject, isVisible, type Rect } from './geometry.ts'
 
 export interface Point { x: number; y: number }
-export interface EdgeRoute { points: Point[]; status: 'clear' | 'blocked'; reason?: string }
+export interface EdgeRoute { points: Point[]; cubic?:[Point,Point,Point,Point]; status: 'clear' | 'blocked'; reason?: string }
 export type FigureRoutes = Map<string, EdgeRoute>
 export interface StrokeBarrier { a:Point; b:Point }
 /** Crossing or overlapping ink; contact at a shared endpoint remains allowed. */
@@ -158,9 +158,16 @@ function lead(anchor: Point, dir: number, own: Obstacle, obstacles: Obstacle[], 
 
 export function routeEdge(doc: FigureDocument, edge: FigureEdge, fixed?:{source:Point;target:Point;area?:Rect;barriers?:StrokeBarrier[]}): EdgeRoute {
   const barriers=fixed?.barriers??[],crosses=(a:Point,b:Point)=>barriers.some(s=>segmentsCross(a,b,s.a,s.b))
-  const source = doc.nodes.find(n => n.id === edge.source)!, target = doc.nodes.find(n => n.id === edge.target)!
+  const endpoint=(id:string):FigureNode=>{const o=findObject(doc,id)!;return 'kind'in o?o:{...o,parentId:o.parentId??'stage',kind:'rectangle',label:o.title,reconstruction:undefined}}
+  const source=endpoint(edge.source),target=endpoint(edge.target)
   const [sx, sy] = fixed?[fixed.source.x,fixed.source.y]:anchor(source, edge.sourcePort), [tx, ty] = fixed?[fixed.target.x,fixed.target.y]:anchor(target, edge.targetPort)
   const start = fixed?.source??{ x: sx, y: sy }, end = fixed?.target??{ x: tx, y: ty }, from = directions[edge.sourcePort], to = directions[edge.targetPort]
+  if(edge.routing==='curved'){
+    const length=Math.max(32,Math.hypot(tx-sx,ty-sy)*.45)
+    const control=(p:Point,side:Port,rotation=0)=>{const v=vectors[directions[side]]!,r=rotation*Math.PI/180;return{x:p.x+length*(v[0]*Math.cos(r)-v[1]*Math.sin(r)),y:p.y+length*(v[0]*Math.sin(r)+v[1]*Math.cos(r))}}
+    const cubic:[Point,Point,Point,Point]=[start,control(start,edge.sourcePort,source.rotation),control(end,edge.targetPort,target.rotation),end]
+    return{points:[start,end],cubic,status:'clear'}
+  }
   const permitted = new Set([...ancestors(doc, source.id), ...ancestors(doc, target.id)])
   // An exposed interface represents its entire component. Collapse its hidden proxies and
   // internal geometry so another interface on the same boundary is not a false obstacle.
@@ -181,8 +188,8 @@ export function routeEdge(doc: FigureDocument, edge: FigureEdge, fixed?:{source:
   const all:Obstacle[]=[
     // An unfilled open stroke has no opaque rectangular body. In particular a
     // long callout must not turn its empty bounding box into a false wall.
-    ...doc.nodes.filter(n=>(n.kind!=='path'||n.path?.points.some(p=>p.close)||!!n.visual?.fill&&n.visual.fill!=='none')&&!n.interfaceFor&&!insetDecoration(n)&&(!owners.size||!ancestors(doc,n.id).some(id=>owners.has(id)))).map(n=>obstacle(n,`node:${n.id}`)),
-    ...doc.containers.filter(c=>(!permitted.has(c.id)||c.role!=='component')&&(!owners.size||!ancestors(doc,c.id).some(id=>owners.has(id)))).map(c=>obstacle(permitted.has(c.id)?{...c,height:44*(c.metricScale??1)}:c,`container:${c.id}`)),
+    ...doc.nodes.filter(n=>isVisible(doc,n.id)&&(n.kind!=='path'||n.path?.points.some(p=>p.close)||!!n.visual?.fill&&n.visual.fill!=='none')&&!n.interfaceFor&&!insetDecoration(n)&&(!owners.size||!ancestors(doc,n.id).some(id=>owners.has(id)))).map(n=>obstacle(n,`node:${n.id}`)),
+    ...doc.containers.filter(c=>c.id!==source.id&&c.id!==target.id&&isVisible(doc,c.id)&&(!permitted.has(c.id)||c.role!=='component')&&(!owners.size||!ancestors(doc,c.id).some(id=>owners.has(id)))).map(c=>obstacle(permitted.has(c.id)?{...c,height:44*(c.metricScale??1)}:c,`container:${c.id}`)),
     obstacle(source,endpointId(source)),obstacle(target,endpointId(target)),
   ]
   const obstacles=[...new Map(all.map(o=>[o.id,o])).values()]
@@ -237,6 +244,7 @@ export function routeEdge(doc: FigureDocument, edge: FigureEdge, fixed?:{source:
 }
 export function routeFigure(doc: FigureDocument): FigureRoutes { return new Map(doc.edges.map(e => [e.id, routeEdge(doc, e)])) }
 export function routePath(route: EdgeRoute,cornerRadius=6): string {
+  if(route.cubic){const [a,b,c,d]=route.cubic;return `M${a.x} ${a.y} C${b.x} ${b.y} ${c.x} ${c.y} ${d.x} ${d.y}`}
   const points = simplifyPoints(route.points)
   if (!points.length) return ''
   let path = `M${points[0]!.x} ${points[0]!.y}`
@@ -250,4 +258,15 @@ export function routePath(route: EdgeRoute,cornerRadius=6): string {
     } else path+=` L${current.x} ${current.y}`
   }
   return path
+}
+
+/** Arc-length position along a polyline or a sampled cubic, including endpoint tangents. */
+export function routePoint(route:EdgeRoute,position=.5):Point {
+  const cubic=route.cubic
+  const evaluate=(t:number):Point=>{const [a,b,c,d]=cubic!,u=1-t;return{x:u*u*u*a.x+3*u*u*t*b.x+3*u*t*t*c.x+t*t*t*d.x,y:u*u*u*a.y+3*u*u*t*b.y+3*u*t*t*c.y+t*t*t*d.y}}
+  const points=cubic?Array.from({length:129},(_,i)=>evaluate(i/128)):route.points
+  const lengths=points.slice(1).map((p,i)=>Math.hypot(p.x-points[i]!.x,p.y-points[i]!.y)),total=lengths.reduce((a,b)=>a+b,0)
+  let remaining=total*Math.max(0,Math.min(1,position))
+  for(let i=0;i<lengths.length;i++){const length=lengths[i]!;if(remaining<=length){const t=length?remaining/length:0,a=points[i]!,b=points[i+1]!;return{x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t}}remaining-=length}
+  return points.at(-1)??{x:0,y:0}
 }

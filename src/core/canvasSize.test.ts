@@ -1,6 +1,6 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import {effectScope} from 'vue'
-import {createEditor} from '../composables/useEditor'
+import {createEditor} from '../testing/editor'
 import {clone,createBlank,createExample,parseDocument} from './model'
 import {resizeCanvas} from './canvasSize'
 import {exportSvg} from './svg'

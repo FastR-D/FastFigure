@@ -1,13 +1,14 @@
+import type {ExportOptions} from './exportOptions'
 import type { FigureDocument } from './model'
 import type { Rect } from './geometry'
 import { exportSceneSvg } from './svg'
 
 /** Rasterize browser-shaped glyphs in place; SVG-as-image cannot reliably load web fonts. */
-export async function rasterizeFigure(figure:FigureDocument,viewport:Rect,width:number,height:number,showTitle=false){
+export async function rasterizeFigure(figure:FigureDocument,viewport:Rect,width:number,height:number,showTitle=false,options:ExportOptions={}){
   if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>8192||height>8192)throw new Error('图件渲染尺寸无效')
   if(![viewport.x,viewport.y,viewport.width,viewport.height].every(Number.isFinite)||viewport.width<=0||viewport.height<=0)throw new Error('图件渲染范围无效')
   const holder=document.createElement('div');holder.style.cssText='position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none'
-  const xml=new DOMParser().parseFromString(exportSceneSvg(figure,viewport,width,height,showTitle),'image/svg+xml'),svg=document.importNode(xml.documentElement,true) as unknown as SVGSVGElement
+  const xml=new DOMParser().parseFromString(exportSceneSvg(figure,viewport,width,height,showTitle,options),'image/svg+xml'),svg=document.importNode(xml.documentElement,true) as unknown as SVGSVGElement
   holder.append(svg);document.body.append(holder)
   const fonts=new Set<string>();let glyphPixels=0
   try{
@@ -39,6 +40,6 @@ export async function rasterizeFigure(figure:FigureDocument,viewport:Rect,width:
     }
     const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d');if(!ctx)throw new Error('浏览器无法生成候选渲染')
     const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'})),image=new Image()
-    try{image.src=url;await image.decode();ctx.fillStyle='#fff';ctx.fillRect(0,0,width,height);ctx.drawImage(image,0,0,width,height);return{canvas,fonts:[...fonts]}}finally{URL.revokeObjectURL(url)}
+    try{image.src=url;await image.decode();if(!options.transparent){ctx.fillStyle='#fff';ctx.fillRect(0,0,width,height);}ctx.drawImage(image,0,0,width,height);return{canvas,fonts:[...fonts]}}finally{URL.revokeObjectURL(url)}
   }finally{holder.remove()}
 }

@@ -1,3 +1,4 @@
+import {activatePrivateCache,privateCache} from './privateCache'
 import {figureThemes,applyFigureTheme,paperTheme,paperThemes} from './figureThemes'
 import {paperExample,paperPrimitives,paperRobot} from '../data/paperExamples'
 import {paperThemeDefaults,paperThemeTokensSchema} from './paperThemeTokens'
@@ -32,7 +33,7 @@ import {parseChartDataset} from './chartDataset'
 import {captureLineStyle} from './lineAppearance'
 const asset=()=>({...captureStyleAsset(createExample()),name:'Quiet research',preset:'sketch' as const,paletteId:'figureforge-publication-soft',fontFamily:'MiSans' as const})
 let storage:Map<string,string>
-beforeEach(()=>{storage=new Map();vi.stubGlobal('localStorage',{getItem:(key:string)=>storage.get(key)??null,setItem:(key:string,value:string)=>storage.set(key,value)})})
+beforeEach(()=>{storage=new Map();vi.stubGlobal('localStorage',{getItem:(key:string)=>storage.get(key)??null,setItem:(key:string,value:string)=>storage.set(key,value)});activatePrivateCache('alice','project-one')})
 afterEach(()=>vi.unstubAllGlobals())
 describe('independent reusable style materials',()=>{
   it.each(paperThemes)('renders $name with saved size hierarchy, inherited stage identity and round-trip geometry',theme=>{
@@ -170,7 +171,7 @@ describe('independent reusable style materials',()=>{
     const library=createStyleLibrary(),style=asset();library.save(style);const restored=createStyleLibrary();expect(restored.assets.value).toEqual([style]);const copy=restored.importFile(JSON.stringify(style));expect(copy.id).not.toBe(style.id);expect(copy.name).toBe('Quiet research（副本 2）');restored.remove(copy.id);expect(restored.deleted.value?.id).toBe(copy.id);restored.restore();expect(restored.assets.value).toHaveLength(2)
     expect(()=>restored.importFile(JSON.stringify({...style,paletteId:'invented'}))).toThrow();expect(restored.assets.value).toHaveLength(2)
     vi.stubGlobal('localStorage',{getItem:()=>null,setItem:()=>{throw new Error('Quota')}});expect(()=>restored.remove(style.id)).toThrow('存储');expect(restored.assets.value).toHaveLength(2)
-    storage.set(STYLE_LIBRARY_KEY,'not-json');vi.stubGlobal('localStorage',{getItem:(key:string)=>storage.get(key)??null,setItem:(key:string,value:string)=>storage.set(key,value)});expect(createStyleLibrary().error.value).toContain('原存储尚未覆盖');expect(storage.get(STYLE_LIBRARY_KEY)).toBe('not-json')
+    storage.set(privateCache(STYLE_LIBRARY_KEY,'user').key!,'not-json');vi.stubGlobal('localStorage',{getItem:(key:string)=>storage.get(key)??null,setItem:(key:string,value:string)=>storage.set(key,value)});expect(createStyleLibrary().error.value).toContain('风格缓存读取失败');expect(storage.get(privateCache(STYLE_LIBRARY_KEY,'user').key!)).toBe('not-json')
   })
   it.each(figureThemes)('applies $name with editable initial fonts and reproducible native shape outlines',theme=>{
     const original=createExample(),snapshot=clone(original),result=applyFigureTheme(original,theme.sketchStyle!),doc=result.figure

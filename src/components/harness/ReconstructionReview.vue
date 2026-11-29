@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {figureFetch} from '../../generation/api'
+
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Box, Button, Field, Heading, Text, TextField } from '@fastrd/ui-vue'
 import { ErrorMessage } from '../ui'
@@ -12,7 +14,7 @@ import ReconstructionReuseSummary from '../references/ReconstructionReuseSummary
 const props=defineProps<{before:FigureDocument;after:FigureDocument;task:ReconstructionTask;runId?:string;inputImage?:ReconstructionImageInfo}>(),opacity=ref(.55),exactInput=ref(''),imageError=ref(''),imageLoading=ref(false)
 let request:AbortController|undefined
 async function loadInput(){request?.abort();const controller=new AbortController();request=controller;if(exactInput.value)URL.revokeObjectURL(exactInput.value);exactInput.value='';imageError.value='';imageLoading.value=false;if(!props.runId||!props.inputImage)return;imageLoading.value=true
-  try{const response=await fetch(`/api/harness/runs/${props.runId}/input-image`,{signal:controller.signal});if(!response.ok)throw new Error('本轮裁片已不可用，当前对照使用工程参考图');const blob=await response.blob();if(controller.signal.aborted)return;let bitmap:ImageBitmap;try{bitmap=await createImageBitmap(blob)}catch{throw new Error('本轮裁片无法解码，当前对照使用工程参考图')}const valid=bitmap.width===props.inputImage.width&&bitmap.height===props.inputImage.height;bitmap.close();if(!valid)throw new Error('本轮裁片尺寸不符，当前对照使用工程参考图');if(controller.signal.aborted)return;exactInput.value=URL.createObjectURL(blob)}catch(e){if(!controller.signal.aborted)imageError.value=(e as Error).message}finally{if(request===controller)imageLoading.value=false}
+  try{const response=await figureFetch(`/api/harness/runs/${props.runId}/input-image`,{signal:controller.signal});if(!response.ok)throw new Error('本轮裁片已不可用，当前对照使用工程参考图');const blob=await response.blob();if(controller.signal.aborted)return;let bitmap:ImageBitmap;try{bitmap=await createImageBitmap(blob)}catch{throw new Error('本轮裁片无法解码，当前对照使用工程参考图')}const valid=bitmap.width===props.inputImage.width&&bitmap.height===props.inputImage.height;bitmap.close();if(!valid)throw new Error('本轮裁片尺寸不符，当前对照使用工程参考图');if(controller.signal.aborted)return;exactInput.value=URL.createObjectURL(blob)}catch(e){if(!controller.signal.aborted)imageError.value=(e as Error).message}finally{if(request===controller)imageLoading.value=false}
 }
 watch(()=>[props.runId,props.inputImage],()=>{void loadInput()},{immediate:true})
 onBeforeUnmount(()=>{request?.abort();if(exactInput.value)URL.revokeObjectURL(exactInput.value)})
