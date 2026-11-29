@@ -278,6 +278,11 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.callback(w, r)
 		return
 	}
+	// This server-to-server endpoint authenticates its own Bearer token.
+	if path == "/api/integrations/fastresearch/workspace" {
+		a.workspaceActivity(w, r)
+		return
+	}
 	if !strings.HasPrefix(path, "/api/") {
 		if r.Method != "GET" && r.Method != "HEAD" {
 			problem(w, 405, "method not allowed")

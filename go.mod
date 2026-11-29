@@ -5,6 +5,7 @@ go 1.26.0
 toolchain go1.26.8
 
 require (
+	github.com/DATA-DOG/go-sqlmock v1.5.2
 	github.com/FastR-D/FastCAS/sdk/go v0.1.3
 	github.com/jackc/pgx/v5 v5.13.0
 	golang.org/x/oauth2 v0.36.0
