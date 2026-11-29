@@ -31,6 +31,8 @@ func TestTelemetryBatchAuthAndSchema(t *testing.T) {
 			t.Errorf("unexpected request: %s %s %s", r.Method, r.URL.Path, r.Header.Get("Content-Type"))
 		}
 		id, secret, ok := r.BasicAuth()
+		id, _ = url.QueryUnescape(id)
+		secret, _ = url.QueryUnescape(secret)
 		if !ok || id != "figure-client" || secret != "test-secret" {
 			t.Error("missing or incorrect HTTP Basic Auth")
 		}
@@ -135,7 +137,7 @@ func TestTelemetryPeriodicFlushAndBatchLimit(t *testing.T) {
 }
 
 func TestTelemetryNoopBoundAndCancellation(t *testing.T) {
-	for _, config := range [][3]string{{}, {"http://localhost", "client", ""}, {"http://localhost", "", "secret"}, {"", "client", "secret"}, {"://bad", "client", "secret"}} {
+	for _, config := range [][3]string{{}, {"http://localhost", "client", ""}, {"http://localhost", "", "secret+%: space"}, {"", "client", "secret+%: space"}, {"://bad", "client", "secret+%: space"}} {
 		if r := newTelemetryReporter(config[0], config[1], config[2]); r != nil {
 			r.close()
 			t.Fatal("unconfigured reporter must be nil")
@@ -176,7 +178,7 @@ func TestTelemetrySlowUpstreamDoesNotBlock(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { close(entered); <-release }))
 	defer server.Close()
 	defer close(release)
-	r := newTelemetryReporter(server.URL, "client", "secret")
+	r := newTelemetryReporter(server.URL, "client", "secret+%: space")
 	defer r.close()
 	a := &App{telemetry: r}
 	for range telemetryFlushThreshold {

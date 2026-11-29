@@ -2,6 +2,13 @@
 import {Box, Button, Link, Main, Text} from '@fastrd/ui-vue'
 import {defineAsyncComponent,onMounted,onUnmounted,ref,shallowRef,type Component} from 'vue'
 import Portal from './product/Portal.vue'
+import {startActivityTracking} from './product/activity-tracker'
+import {reportActivity} from './product/telemetry'
+let stopActivity:(()=>void)|undefined
+onMounted(()=>{
+  if(!workspace) void productAPI<ProductUser>('/api/session').then(user=>{activeUser.value=user}).catch(()=>{})
+  stopActivity=startActivityTracking({context:()=>activeUser.value?{identity:activeUser.value.id,module:location.pathname==='/workspace'?'canvas':'portal',resourceId:activeProject.value?.id}:null,report:delta=>reportActivity(delta.module,'active_seconds',delta.value,delta.resource_id||'')})})
+onUnmounted(()=>stopActivity?.())
 import AccessRequestView from './product/AccessRequestView.vue'
 const SharedFigureView=defineAsyncComponent(()=>import('./product/SharedFigureView.vue'))
 import {productAPI,projectURL,ProductAPIError,type ProductUser,type ProductProject,type ProjectAccess} from './product/api'

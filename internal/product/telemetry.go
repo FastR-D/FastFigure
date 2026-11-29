@@ -128,7 +128,7 @@ func (t *telemetryReporter) flush() {
 		if err != nil {
 			continue
 		}
-		req.SetBasicAuth(t.clientID, t.secret)
+		req.SetBasicAuth(url.QueryEscape(t.clientID), url.QueryEscape(t.secret))
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := t.client.Do(req)
 		if err == nil {
