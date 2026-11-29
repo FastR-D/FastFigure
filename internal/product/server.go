@@ -31,6 +31,7 @@ import (
 var schema string
 
 type App struct {
+	telemetry                                           *telemetryReporter
 	DB                                                  *sql.DB
 	CAS                                                 *fastcas.Client
 	Public, Listen, Static, Issuer, ClientID, Bootstrap string
@@ -121,12 +122,14 @@ func New(ctx context.Context) (*App, error) {
 		a.Close()
 		return nil, errors.New("invalid Harness URL")
 	}
+	a.telemetry = newTelemetryReporter(a.Issuer, a.ClientID, secret)
 	return a, nil
 }
 func secureURL(u *url.URL) bool {
 	return u.Scheme == "https" || u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1")
 }
 func (a *App) Close() {
+	a.telemetry.close()
 	if a.DB != nil {
 		a.DB.Close()
 	}
@@ -294,6 +297,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	u, token, err := a.authenticate(r)
 	if err != nil {
 		problem(w, 401, "请重新登录 FastCAS")
+		return
+	}
+	if path == "/api/telemetry/activity" {
+		a.telemetryActivity(w, r, u)
 		return
 	}
 	if path == "/api/session" && r.Method == "GET" {

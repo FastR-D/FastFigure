@@ -32,5 +32,5 @@ export function printVectorPdf(doc:FigureDocument,options:ExportOptions={}) {
   if(!popup)throw new Error('请允许弹出打印窗口后重试')
   const svg=exportSvg(doc,options).replace(/<\?xml[^>]*>\s*/, '')
   popup.document.open();popup.document.write(`<!doctype html><html><head><title>FastFigure PDF</title><style>@page{size:${frame.width}px ${frame.height}px;margin:0}html,body{margin:0;padding:0;width:${frame.width}px;height:${frame.height}px}svg{display:block;width:100%;height:100%}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}</style></head><body>${svg}</body></html>`);popup.document.close()
-  void Promise.all([popup.document.fonts.ready,...Array.from(popup.document.images).map(image=>image.decode().catch(()=>undefined))]).then(()=>{popup.focus();popup.print()})
+  return Promise.all([popup.document.fonts.ready,...Array.from(popup.document.images).map(image=>image.decode().catch(()=>undefined))]).then(()=>{popup.focus();popup.print()})
 }

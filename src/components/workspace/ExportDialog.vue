@@ -10,6 +10,8 @@ import TextCheckReport from '../figure/TextCheckReport.vue'
 import {checkFigureText} from '../../core/figureTextCheck'
 import PublicationReport from '../figure/PublicationReport.vue'
 import {checkPublication} from '../../core/publication'
+import { activeProject } from '../../product/context'
+import { reportActivity } from '../../product/telemetry'
 const props=defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const editor = useEditor()
@@ -25,7 +27,7 @@ const exporting=ref(false)
 const scale=ref<1|2|3|4>(2),transparent=ref(false),selectionOnly=ref(false)
 const options=computed(()=>({scale:scale.value,transparent:transparent.value,...(selectionOnly.value&&editor.selectedIds.value.length?{selectedIds:editor.selectedIds.value}:{})}))
 const pngDimensions=computed(()=>pngSize(editor.figure.value,options.value))
-async function extra(action:'svg'|'png'|'pdf'){if(exporting.value)return;exporting.value=true;error.value='';confirmation.value='';try{if(action==='svg')await copySvg(editor.figure.value,options.value);else if(action==='png')await copyPng(editor.figure.value,options.value);else printVectorPdf(editor.figure.value,options.value);confirmation.value=action==='pdf'?'已打开矢量打印窗口':'已复制到剪贴板';editor.notice.value=confirmation.value}catch(e){error.value=(e as Error).message}finally{exporting.value=false}}
+async function extra(action:'svg'|'png'|'pdf'){if(exporting.value)return;exporting.value=true;error.value='';confirmation.value='';try{const resourceId=activeProject.value?.id||'';if(action==='svg')await copySvg(editor.figure.value,options.value);else if(action==='png')await copyPng(editor.figure.value,options.value);else await printVectorPdf(editor.figure.value,options.value);void reportActivity('export','exports_count',1,resourceId);confirmation.value=action==='pdf'?'已打开矢量打印窗口':'已复制到剪贴板';editor.notice.value=confirmation.value}catch(e){error.value=(e as Error).message}finally{exporting.value=false}}
 const format = ref<'svg' | 'png' | 'json'>('svg')
 const formats = [
   { id: 'svg', title: 'SVG 矢量图', note: '保留文字与矢量外观，适合论文排版', ext: '.svg' },
@@ -34,6 +36,7 @@ const formats = [
 ] as const
 async function run() {
   if(exporting.value)return
+  const resourceId=activeProject.value?.id||''
   const request=++requestId
   error.value=''
   exporting.value=true
@@ -46,6 +49,7 @@ async function run() {
     downloadFile(`${filename}.png`, png, 'image/png')
   }
   else downloadFile(`${filename}.fastfigure.json`, JSON.stringify(doc, null, 2), 'application/json')
+  void reportActivity('export','exports_count',1,resourceId)
   editor.notice.value = '图件已导出'; close()
   }catch(e){if(request===requestId)error.value=e instanceof Error?e.message:'导出失败'}finally{exporting.value=false}
 }

@@ -94,6 +94,7 @@ func (a *App) projects(w http.ResponseWriter, r *http.Request, u User) {
 			problem(w, 409, "项目数量已达上限")
 			return
 		}
+		a.track(u, "portal", "documents_created", 1, id)
 		p, err := a.project(r.Context(), id, "")
 		if err != nil || a.enrich(r.Context(), u, &p) != nil {
 			problem(w, 503, "读取失败")
@@ -163,6 +164,7 @@ func (a *App) projectRoute(w http.ResponseWriter, r *http.Request, u User, p Pro
 			problem(w, 409, "项目已在其他页面更新，请重新载入后保存")
 			return
 		}
+		a.trackFigureSave(u, p, in.Payload)
 		next, err := a.project(r.Context(), p.ID, "")
 		if err != nil || a.enrich(r.Context(), u, &next) != nil {
 			problem(w, 503, "读取失败")

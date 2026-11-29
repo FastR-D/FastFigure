@@ -18,7 +18,8 @@ type commentInput struct {
 	TargetRef  json.RawMessage `json:"targetRef"`
 }
 
-func (a *App) addComment(w http.ResponseWriter, r *http.Request, project, user, share, reply string) {
+func (a *App) addComment(w http.ResponseWriter, r *http.Request, project string, u User, share, reply string) {
+	user := u.ID
 	var in commentInput
 	if !body(w, r, &in) {
 		return
@@ -80,6 +81,7 @@ func (a *App) addComment(w http.ResponseWriter, r *http.Request, project, user, 
 		problem(w, 503, "评论失败")
 		return
 	}
+	a.track(u, "collaboration", "comments_count", 1, project)
 	a.changed(project, "comment.updated", map[string]string{"threadId": id})
 	respond(w, 201, map[string]string{"id": id})
 }
@@ -93,11 +95,11 @@ func (a *App) comments(w http.ResponseWriter, r *http.Request, u User, p Project
 		return
 	}
 	if len(parts) == 1 && r.Method == "POST" {
-		a.addComment(w, r, p.ID, u.ID, "", "")
+		a.addComment(w, r, p.ID, u, "", "")
 		return
 	}
 	if len(parts) == 3 && parts[2] == "messages" && r.Method == "POST" {
-		a.addComment(w, r, p.ID, u.ID, "", parts[1])
+		a.addComment(w, r, p.ID, u, "", parts[1])
 		return
 	}
 	if len(parts) == 2 && r.Method == "PATCH" {
@@ -143,6 +145,7 @@ func (a *App) shares(w http.ResponseWriter, r *http.Request, u User, p Project, 
 		}
 		id, token := randomID(), randomID()
 		if a.execOK(w, r, `INSERT INTO product_shares(id,project_id,token_hash,permission,label,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7)`, id, p.ID, digest(token), in.Permission, in.Label, u.ID, in.ExpiresAt) {
+			a.track(u, "collaboration", "shares_created", 1, p.ID)
 			respond(w, 201, map[string]string{"id": id, "token": token, "url": a.Public + "/shared/" + token})
 		}
 		return
@@ -173,7 +176,7 @@ func (a *App) shared(w http.ResponseWriter, r *http.Request, path string) {
 			problem(w, 403, "分享仅供查看")
 			return
 		}
-		a.addComment(w, r, project, "", id, "")
+		a.addComment(w, r, project, User{}, id, "")
 		return
 	}
 	if len(parts) != 1 || r.Method != "GET" {

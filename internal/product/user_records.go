@@ -64,6 +64,9 @@ func (a *App) userRecords(w http.ResponseWriter, r *http.Request, u User) {
 			problem(w, 409, "记录已变化，请刷新后重试")
 			return
 		}
+		if kind == "components" || kind == "styles" {
+			a.track(u, "library", "components_reused", 1, parts[1])
+		}
 		respond(w, 200, map[string]any{"id": parts[1], "revision": next, "data": in.Data})
 		return
 	}

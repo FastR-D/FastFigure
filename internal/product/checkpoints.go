@@ -38,6 +38,7 @@ func (a *App) checkpoints(w http.ResponseWriter, r *http.Request, u User, p Proj
 		}
 		id := randomID()
 		if a.execOK(w, r, `INSERT INTO product_checkpoints(id,project_id,label,note,created_by,source,snapshot,summary) VALUES($1,$2,$3,$4,$5,'manual',$6,$7)`, id, p.ID, in.Label, in.Note, u.ID, in.Snapshot, json.RawMessage(`{"revision":`+strconv.Itoa(p.Revision)+`}`)) {
+			a.track(u, "collaboration", "checkpoints_created", 1, p.ID)
 			a.changed(p.ID, "checkpoint.updated", map[string]string{"id": id})
 			respond(w, 201, map[string]string{"id": id})
 		}

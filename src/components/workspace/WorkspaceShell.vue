@@ -5,7 +5,8 @@ import { Icon } from '../ui'
 import { createEditor, editorKey } from '../../composables/useEditor'
 import {provideCollaboration} from '../../composables/useCollaboration'
 import {downloadFile} from '../../core/export'
-import {activeProject,activeAccess} from '../../product/context'
+import {activeProject,activeAccess,activeUser} from '../../product/context'
+import { reportActivity } from '../../product/telemetry'
 import ShareDialog from './ShareDialog.vue'
 import InviteDialog from './InviteDialog.vue'
 import WorkspaceHeader from './WorkspaceHeader.vue'
@@ -40,6 +41,12 @@ const collaboration=provideCollaboration(editor)
 const notifications = createNotifications()
 provide(notificationsKey, notifications)
 const exportOpen = ref(false), projectOpen = ref(false)
+let activityTimer: ReturnType<typeof setInterval> | undefined
+function reportHeartbeat() {
+  if (activeUser.value && document.visibilityState === 'visible') {
+    void reportActivity(editor.activePanel.value || 'canvas', 'active_seconds', 60, activeProject.value?.id || '')
+  }
+}
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 watch(editor.notice, message => {
   clearTimeout(toastTimer)
@@ -81,8 +88,8 @@ function holdSpace(e:KeyboardEvent){if(e.code==='Space'&&!e.repeat&&!(e.target a
 function releaseSpace(e:KeyboardEvent){if(e.code==='Space')editor.spacePan.value=false}
 function clearSpace(){editor.spacePan.value=false}
 function beforeUnload(e: BeforeUnloadEvent) { if (!editor.saved.value) e.preventDefault() }
-onMounted(() => { window.addEventListener('keydown', keyboard);window.addEventListener('keyup',releaseSpace);window.addEventListener('keydown',holdSpace,true);window.addEventListener('blur',clearSpace); window.addEventListener('beforeunload', beforeUnload) })
-onBeforeUnmount(() => { window.removeEventListener('keydown', keyboard);window.removeEventListener('keyup',releaseSpace);window.removeEventListener('keydown',holdSpace,true);window.removeEventListener('blur',clearSpace); window.removeEventListener('beforeunload', beforeUnload); clearTimeout(toastTimer) })
+onMounted(() => { activityTimer = setInterval(reportHeartbeat, 60_000); window.addEventListener('keydown', keyboard);window.addEventListener('keyup',releaseSpace);window.addEventListener('keydown',holdSpace,true);window.addEventListener('blur',clearSpace); window.addEventListener('beforeunload', beforeUnload) })
+onBeforeUnmount(() => { clearInterval(activityTimer); window.removeEventListener('keydown', keyboard);window.removeEventListener('keyup',releaseSpace);window.removeEventListener('keydown',holdSpace,true);window.removeEventListener('blur',clearSpace); window.removeEventListener('beforeunload', beforeUnload); clearTimeout(toastTimer) })
 </script>
 
 <template>

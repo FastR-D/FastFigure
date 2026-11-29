@@ -41,7 +41,8 @@ describe('professional export',()=>{
   })
   it('prints a vector SVG with exact page dimensions and reports blocked popups',async()=>{
     const write=vi.fn(),print=vi.fn(),popup={document:{open:vi.fn(),write,close:vi.fn(),fonts:{ready:Promise.resolve()},images:[]},focus:vi.fn(),print}
-    vi.stubGlobal('window',{open:()=>popup});printVectorPdf(fixture(),{selectedIds:['a']});await new Promise(resolve=>setTimeout(resolve,0));expect(write.mock.calls[0]![0]).toContain('@page{size:132px 92px;margin:0}');expect(write.mock.calls[0]![0]).toContain('<svg');expect(print).toHaveBeenCalledOnce()
+    vi.stubGlobal('window',{open:()=>popup});await printVectorPdf(fixture(),{selectedIds:['a']});expect(write.mock.calls[0]![0]).toContain('@page{size:132px 92px;margin:0}');expect(write.mock.calls[0]![0]).toContain('<svg');expect(print).toHaveBeenCalledOnce()
+    print.mockImplementationOnce(()=>{throw new Error('Print failed')});await expect(printVectorPdf(fixture())).rejects.toThrow('Print failed')
     vi.stubGlobal('window',{open:()=>null});expect(()=>printVectorPdf(fixture())).toThrow('打印窗口')
   })
 })
