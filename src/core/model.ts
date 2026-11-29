@@ -34,10 +34,10 @@ export type StyleId = typeof styleIds[number]
 export const maxProjectBytes=8_000_000
 export const accentIds = ['blue', 'slate', 'teal', 'sand', 'rose'] as const
 export type AccentId = typeof accentIds[number]
-export const nodeKinds = ['module', 'tokens', 'tensor', 'queue', 'neuron', 'operator', 'volume', 'projection', 'rectangle', 'ellipse', 'diamond', 'text', 'icon', 'image', 'path', 'port'] as const
+export const nodeKinds = ['module', 'tokens', 'tensor', 'queue', 'neuron', 'operator', 'volume', 'projection', 'rectangle', 'ellipse', 'diamond', 'text', 'icon', 'image', 'path', 'port', 'cylinder', 'hexagon', 'parallelogram', 'triangle', 'callout', 'document'] as const
 export type NodeKind = typeof nodeKinds[number]
-export const nodeKindLabels: Record<NodeKind, string> = { module: '通用模块', tokens: 'Token 序列', tensor: '矩阵 / 张量', queue: '队列', neuron: '神经元', operator: '融合算子', volume: '特征体', projection: '投影层', rectangle: '矩形', ellipse: '圆 / 椭圆', diamond: '菱形', text: '无框文字 / 注释', icon: '矢量图标', image:'图片插画',path:'路径 / 连线',port:'外部接口' }
-export const primitiveKinds = ['rectangle','ellipse','diamond','text','icon','image','path','port'] as const
+export const nodeKindLabels: Record<NodeKind, string> = { module: '通用模块', tokens: 'Token 序列', tensor: '矩阵 / 张量', queue: '队列', neuron: '神经元', operator: '融合算子', volume: '特征体', projection: '投影层', rectangle: '矩形', ellipse: '圆 / 椭圆', diamond: '菱形', text: '无框文字 / 注释', icon: '矢量图标', image:'图片插画',path:'路径 / 连线',port:'外部接口', cylinder:'数据库',hexagon:'六边形',parallelogram:'平行四边形',triangle:'三角形',callout:'注释气泡',document:'文档' }
+export const primitiveKinds = ['rectangle','ellipse','diamond','text','icon','image','path','port','cylinder', 'hexagon', 'parallelogram', 'triangle', 'callout', 'document'] as const
 export const isPrimitive = (kind: NodeKind) => (primitiveKinds as readonly string[]).includes(kind)
 export function nodeSizeLimits(kind:NodeKind,units=1){
   const primitive=isPrimitive(kind),symbol=kind==='neuron'||kind==='operator',small=primitive||symbol
@@ -49,7 +49,7 @@ export const chartMarkSchema=z.object({role:z.enum(['series','axis','grid','stat
 const paletteIdSchema = z.string().max(120).refine(id => paletteById.has(id), '未知配色方案')
 const linearSchema=z.tuple([z.number().finite().min(-128).max(128),z.number().finite().min(-128).max(128),z.number().finite().min(-128).max(128),z.number().finite().min(-128).max(128)]).refine(m=>Math.abs(m[0]*m[3]-m[1]*m[2])>1e-8,'变换矩阵不能退化')
 const metricScaleSchema=z.number().finite().min(.05).max(16)
-const visualSchema = z.object({ role:z.enum(visualRoles).optional(), fillGradient:linearGradientSchema.nullable().optional(),strokeGradient:linearGradientSchema.nullable().optional(),fill: z.string().regex(/^(#[0-9a-fA-F]{6}|none)$/).optional(), stroke: z.string().regex(/^(#[0-9a-fA-F]{6}|none)$/).optional(), colorIndex: z.number().int().min(0).max(11).optional(), radius: z.number().min(0).max(310).optional(),strokeWidth:z.number().min(.01).max(64).optional(),opacity:z.number().min(0).max(1).optional(),fillOpacity:z.number().min(0).max(1).optional(),strokeOpacity:z.number().min(0).max(1).optional(),padding:z.number().min(0).max(384).optional(),tone:z.enum(['fill','hatch']).optional(),textTone:z.enum(['ink','deep']).optional(),handDrawn:z.boolean().optional(),lineCap:z.enum(['butt','round','square']).optional(),lineJoin:z.enum(['miter','round','bevel']).optional(),dash:z.array(z.number().min(0).max(2000)).max(16).optional(),dashOffset:z.number().min(-2000).max(2000).optional(),miterLimit:z.number().min(1).max(1000).optional(),strokeMatrix:linearSchema.optional() })
+export const visualSchema = z.object({ shadow:z.boolean().optional(), role:z.enum(visualRoles).optional(), fillGradient:linearGradientSchema.nullable().optional(),strokeGradient:linearGradientSchema.nullable().optional(),fill: z.string().regex(/^(#[0-9a-fA-F]{6}|none)$/).optional(), stroke: z.string().regex(/^(#[0-9a-fA-F]{6}|none)$/).optional(), colorIndex: z.number().int().min(0).max(11).optional(), radius: z.number().min(0).max(310).optional(),strokeWidth:z.number().min(.01).max(64).optional(),opacity:z.number().min(0).max(1).optional(),fillOpacity:z.number().min(0).max(1).optional(),strokeOpacity:z.number().min(0).max(1).optional(),padding:z.number().min(0).max(384).optional(),tone:z.enum(['fill','hatch']).optional(),textTone:z.enum(['ink','deep']).optional(),handDrawn:z.boolean().optional(),lineCap:z.enum(['butt','round','square']).optional(),lineJoin:z.enum(['miter','round','bevel']).optional(),dash:z.array(z.number().min(0).max(2000)).max(16).optional(),dashOffset:z.number().min(-2000).max(2000).optional(),miterLimit:z.number().min(1).max(1000).optional(),strokeMatrix:linearSchema.optional() })
 const id = z.string().min(1).max(80).regex(/^[a-zA-Z0-9_-]+$/)
 const fraction=z.number().finite().min(0).max(1),coordinatePoint=z.object({x:fraction,y:fraction})
 const pathPoint=coordinatePoint.extend({c1:coordinatePoint.optional(),c2:coordinatePoint.optional(),move:z.boolean().optional(),close:z.boolean().optional()})
@@ -95,6 +95,7 @@ const coord = z.number().finite().min(0).max(maxCanvasSize)
 export const componentPortSchema=z.object({key:z.string().min(1).max(32).regex(/^[a-zA-Z][a-zA-Z0-9_-]*$/),direction:z.enum(['input','output','both']),side:z.enum(['left','right','top','bottom']),position:fraction})
 export type ComponentPort=z.infer<typeof componentPortSchema>
 export const nodeSchema = z.object({
+  rotation:z.number().min(-360).max(360).optional(),locked:z.boolean().optional(),visible:z.boolean().optional(),
   reconstruction:reconstructionTraceSchema.optional(),
   metricScale:metricScaleSchema.optional(),
   chart:chartMarkSchema.optional(),
@@ -109,15 +110,15 @@ export const nodeSchema = z.object({
 export type FigureNode = z.infer<typeof nodeSchema>
 const port = z.enum(['left', 'right', 'top', 'bottom'])
 export type Port = z.infer<typeof port>
-export const automaticEdgeRoutingSchema=z.enum(['orthogonal','straight'])
+export const automaticEdgeRoutingSchema=z.enum(['orthogonal','straight','curved'])
 export type AutomaticEdgeRouting=z.infer<typeof automaticEdgeRoutingSchema>
 export const edgeRoutingSchema=z.enum([...automaticEdgeRoutingSchema.options,'manual'])
-const manualRouteSchema=z.object({containerId:id,direction:z.enum(['horizontal','vertical']),points:z.array(z.object({x:z.number().finite().min(0).max(20000),y:z.number().finite().min(0).max(20000)}).strict()).min(1).max(32)}).strict()
+const manualRouteSchema=z.object({containerId:id,direction:z.enum(['horizontal','vertical']),points:z.array(z.object({x:z.number().finite().min(-20000).max(20000),y:z.number().finite().min(-20000).max(20000)}).strict()).min(1).max(32)}).strict()
 export type EdgeRouting=z.infer<typeof edgeRoutingSchema>
-const edgeSchema = z.object({ metricScale:metricScaleSchema.optional(),id, source: id, target: id, sourcePort: port, targetPort: port,routing:edgeRoutingSchema.optional(),manualRoute:manualRouteSchema.optional(),appearance:edgeAppearanceSchema.optional() })
+export const edgeSchema = z.object({ label:z.string().max(120).optional(),labelPosition:z.number().min(.1).max(.9).optional(), metricScale:metricScaleSchema.optional(),id, source: id, target: id, sourcePort: port, targetPort: port,routing:edgeRoutingSchema.optional(),manualRoute:manualRouteSchema.optional(),appearance:edgeAppearanceSchema.optional() })
 export type FigureEdge = z.infer<typeof edgeSchema>
 export const containerRoles = ['group', 'stage', 'boundary', 'lane', 'panel', 'component'] as const
-const containerSchema = z.object({sharedColorbar:sharedColorbarRecordSchema.optional(),sharedLegend:sharedLegendRecordSchema.optional(),metricScale:metricScaleSchema.optional(),
+export const containerSchema = z.object({ rotation:z.number().min(-360).max(360).optional(),locked:z.boolean().optional(),visible:z.boolean().optional(),sharedColorbar:sharedColorbarRecordSchema.optional(),sharedLegend:sharedLegendRecordSchema.optional(),metricScale:metricScaleSchema.optional(),
   parametric:parametricRecipeSchema.optional(),
   reconstructionReuse:reconstructionReuseRecordSchema.optional(),
   dataChart:dataChartRecordSchema.optional(),
@@ -210,10 +211,10 @@ export const figureDocumentSchema = z.object({
     if (object.parentId === null) continue
     const c = containers.get(object.parentId)
     if (!c) { ctx.addIssue({ code: 'custom', message: '对象必须引用有效父容器' }); continue }
-    const inset=(c.role==='component'?2:12)*(c.metricScale??1),top=(c.role==='component'?2:c.titleDetached?12:48)*(c.metricScale??1)
     if ('interfaceFor' in object&&object.interfaceFor===c.id) continue
-    if (object.x < c.x + inset - 0.001 || object.y < c.y + top - 0.001 || object.x + object.width > c.x + c.width - inset + 0.001 || object.y + object.height > c.y + c.height - inset + 0.001)
-      ctx.addIssue({ code: 'custom', message: '对象必须位于父容器内容区' })
+    // Containers express hierarchy, not clipping. Direct manipulation may cross their edges.
+    if (object.x < -0.001 || object.y < -0.001 || object.x + object.width > doc.canvas.width + 0.001 || object.y + object.height > doc.canvas.height + 0.001)
+      ctx.addIssue({ code: 'custom', message: '对象必须位于画布内' })
   }
   for (const group of doc.containers) {
     const seen = new Set([group.id])
@@ -241,7 +242,7 @@ export const figureDocumentSchema = z.object({
     }
     const source=doc.nodes.find(n=>n.id===e.source),target=doc.nodes.find(n=>n.id===e.target)
     if(source?.socket&&(source.socket.direction==='input'||source.socket.side!==e.sourcePort)||target?.socket&&(target.socket.direction==='output'||target.socket.side!==e.targetPort))ctx.addIssue({code:'custom',message:'连接须遵循接口方向和固定边界'})
-    if (!nodeIds.has(e.source) || !nodeIds.has(e.target) || e.source === e.target)
+    if ((!nodeIds.has(e.source)&&!containers.has(e.source)) || (!nodeIds.has(e.target)&&!containers.has(e.target)) || e.source === e.target)
       ctx.addIssue({ code: 'custom', message: '连接必须引用两个有效节点' })
   }
 })
@@ -294,10 +295,16 @@ export const styles: { id: StyleId; name: string; subtitle: string }[] = [
   { id: 'sketch', name: '手绘排线', subtitle: '笔触 · 可复现' },
 ]
 
-export function anchor(node: FigureNode, side: Port): [number, number] {
+function unrotatedAnchor(node: FigureNode, side: Port): [number, number] {
   if(node.socket){const {side,position}=node.socket;return [node.x+node.width*(side==='left'?0:side==='right'?1:position),node.y+node.height*(side==='top'?0:side==='bottom'?1:position)]}
   if (side === 'left') return [node.x + (node.kind === 'projection' ? 9*(node.metricScale??1) : 0), node.y + node.height / 2]
   if (side === 'right') return [node.x + node.width - (node.kind === 'projection' ? 9*(node.metricScale??1) : 0), node.y + node.height / 2]
   if (side === 'top') return [node.x + node.width / 2, node.y]
   return [node.x + node.width / 2, node.y + node.height]
+}
+
+export function anchor(object: FigureNode | FigureContainer, side: Port): [number, number] {
+  const node:FigureNode='kind' in object?object:{...object,parentId:object.parentId??'stage',kind:'rectangle',label:object.title,reconstruction:undefined}
+  const [x,y]=unrotatedAnchor(node,side),r=(object.rotation??0)*Math.PI/180,cx=object.x+object.width/2,cy=object.y+object.height/2
+  return [cx+(x-cx)*Math.cos(r)-(y-cy)*Math.sin(r),cy+(x-cx)*Math.sin(r)+(y-cy)*Math.cos(r)]
 }

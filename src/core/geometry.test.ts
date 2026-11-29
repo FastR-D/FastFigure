@@ -227,14 +227,14 @@ describe('hierarchy, selection and constrained geometry', () => {
     const doc = createExample(), delta = doc.nodes[1]!.x - doc.nodes[0]!.x
     moveObjects(doc, ['input', 'encoder'], -10000, -10000)
     expect(doc.nodes[1]!.x - doc.nodes[0]!.x).toBe(delta)
-    expect(doc.nodes[0]!.x).toBe(80)
+    expect(doc.nodes[0]!.x).toBe(0)
     expect(() => parseDocument(doc)).not.toThrow()
   })
-  it('constrains sizes by node limits, parent content and container descendants', () => {
+  it('constrains sizes by node limits, canvas and container descendants', () => {
     const doc = nested()
     resizeObject(doc, 'a', 9999, 9999)
-    expect(doc.nodes[0]!.width).toBe(158)
-    expect(doc.nodes[0]!.height).toBe(118)
+    expect(doc.nodes[0]!.width).toBe(360)
+    expect(doc.nodes[0]!.height).toBe(180)
     resizeObject(doc, 'g1', 1, 1)
     expect(doc.containers[1]!.width).toBeGreaterThanOrEqual(362)
     expect(contains(contentBounds(doc.containers[1]!), doc.containers[2]!)).toBe(true)
@@ -251,7 +251,7 @@ describe('hierarchy, selection and constrained geometry', () => {
     node.kind='module';resizeObject(doc,node.id,12,12);expect(node).toMatchObject({width:80,height:44})
   })
   it('resizes along a fixed original diagonal, preserving proportions at both bounds and after free resizing',()=>{
-    const doc=createBlank();doc.nodes=[{id:'shape',parentId:'stage',kind:'ellipse',label:'C',x:750,y:250,width:120,height:60}];const node=doc.nodes[0]!,aspect={width:120,height:60},area=contentBounds(doc.containers[0]!)
+    const doc=createBlank();doc.nodes=[{id:'shape',parentId:'stage',kind:'ellipse',label:'C',x:750,y:250,width:120,height:60}];const node=doc.nodes[0]!,aspect={width:120,height:60},area={x:0,y:0,...doc.canvas}
     resizeObject(doc,node.id,180,60,aspect);expect(node.width).toBeCloseTo(168);expect(node.height).toBeCloseTo(84)
     resizeObject(doc,node.id,10000,10000,aspect);expect(node.width).toBeCloseTo(area.x+area.width-node.x);expect(node.width/node.height).toBeCloseTo(2);expect(()=>parseDocument(doc)).not.toThrow()
     resizeObject(doc,node.id,-100,-100,aspect);expect(node.width).toBeCloseTo(2);expect(node.height).toBeCloseTo(1);expect(()=>parseDocument(doc)).not.toThrow()

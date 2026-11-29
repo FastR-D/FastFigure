@@ -87,26 +87,23 @@ export function translateSubtree(doc: FigureDocument, object: FigureObject, dx: 
 export function moveObjects(doc: FigureDocument, ids: string[], dx: number, dy: number) {
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return
   ids=ids.map(id=>doc.nodes.find(n=>n.id===id)?.interfaceFor??id)
-  const objects = topLevelSelection(doc, ids)
+  const objects = topLevelSelection(doc, ids).filter(o=>!subtreeLocked(doc,o.id))
   if (!objects.length) return
   const moving=new Set(objects.flatMap(o=>[o.id,...descendants(doc,o.id).map(n=>n.id)]))
   let minX = -Infinity, maxX = Infinity, minY = -Infinity, maxY = Infinity
-  for (const object of objects) {
-    const parent = parentOf(doc, object.id)
-    const area = parent ? contentBounds(parent) : { x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height }
+  for (const object of allObjects(doc).filter(o=>moving.has(o.id))) {
+    const area = { x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height }
     minX = Math.max(minX, area.x - object.x); maxX = Math.min(maxX, area.x + area.width - object.x - object.width)
     minY = Math.max(minY, area.y - object.y); maxY = Math.min(maxY, area.y + area.height - object.y - object.height)
   }
-  for(const path of doc.nodes) if(path.path&&!moving.has(path.parentId)) {
-    const parent=parentOf(doc,path.id);if(!parent)continue
-    const area=contentBounds(parent)
-    for(const binding of [path.path.start,path.path.end]) if(binding&&moving.has(binding.nodeId)) {
-      const {x,y}=bindingPoint(doc,binding)!
-      minX=Math.max(minX,area.x-x);maxX=Math.min(maxX,area.x+area.width-x);minY=Math.max(minY,area.y-y);maxY=Math.min(maxY,area.y+area.height-y)
-    }
+  // Bound leaders follow their anchors across frames, but stay on the artboard.
+  for(const path of doc.nodes)if(path.path&&!moving.has(path.id))for(const binding of [path.path.start,path.path.end])if(binding&&moving.has(binding.nodeId)){
+    const point=bindingPoint(doc,binding);if(!point)continue
+    minX=Math.max(minX,-point.x);maxX=Math.min(maxX,doc.canvas.width-point.x)
+    minY=Math.max(minY,-point.y);maxY=Math.min(maxY,doc.canvas.height-point.y)
   }
   const pins=snapshotEdgeWaypoints(doc,e=>moving.has(e.source)&&moving.has(e.target)&&!moving.has(e.manualRoute!.containerId))
-  for(const edge of doc.edges)if(pins.has(edge.id)){const area=contentBounds(doc.containers.find(c=>c.id===edge.manualRoute!.containerId)!);for(const point of pins.get(edge.id)!.points){minX=Math.max(minX,area.x-point.x);maxX=Math.min(maxX,area.x+area.width-point.x);minY=Math.max(minY,area.y-point.y);maxY=Math.min(maxY,area.y+area.height-point.y)}}
+  for(const edge of doc.edges)if(pins.has(edge.id)){const area={x:0,y:0,width:doc.canvas.width,height:doc.canvas.height};for(const point of pins.get(edge.id)!.points){minX=Math.max(minX,area.x-point.x);maxX=Math.min(maxX,area.x+area.width-point.x);minY=Math.max(minY,area.y-point.y);maxY=Math.min(maxY,area.y+area.height-point.y)}}
   dx = clamp(dx, minX, maxX); dy = clamp(dy, minY, maxY)
   if(!dx&&!dy) return
   for(const object of objects) if('path' in object&&object.path) {
@@ -119,9 +116,9 @@ export function moveObjects(doc: FigureDocument, ids: string[], dx: number, dy: 
 export function resizeObject(doc: FigureDocument, id: string, width: number, height: number, aspect?:Pick<Rect,'width'|'height'>) {
   id=doc.nodes.find(n=>n.id===id)?.interfaceFor??id
   const object = findObject(doc, id)
-  if (!object || !Number.isFinite(width) || !Number.isFinite(height)) return
-  const isNode = 'kind' in object, parent = parentOf(doc, id)
-  const area = parent ? contentBounds(parent) : { x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height }
+  if (!object || subtreeLocked(doc,id) || !Number.isFinite(width) || !Number.isFinite(height)) return
+  const isNode = 'kind' in object
+  const area = { x: 0, y: 0, width: doc.canvas.width, height: doc.canvas.height }
   const children = childrenOf(doc, id).filter(o=>!('interfaceFor' in o&&o.interfaceFor===id))
   const units=object.metricScale??1
   const limits=isNode?nodeSizeLimits(object.kind,units):undefined,component=!isNode&&object.role==='component',inset=(component?2:12)*units
@@ -143,7 +140,7 @@ export function resizeObject(doc: FigureDocument, id: string, width: number, hei
   syncBindings(doc)
 }
 function siblingSelection(doc: FigureDocument, ids: string[], min: number) {
-  const objects = topLevelSelection(doc, ids)
+  const objects = topLevelSelection(doc, ids).filter(o=>!subtreeLocked(doc,o.id))
   if (objects.length < min || objects.some(o => !o.parentId)) throw new Error(`请选择至少 ${min} 个同层对象`)
   const parents = new Set(objects.map(o => 'parentId' in o ? o.parentId : ''))
   if (parents.size !== 1) throw new Error('请先选择同一父容器内的对象')
@@ -235,4 +232,50 @@ export function ungroupObject(doc: FigureDocument, id: string) {
   doc.containers = doc.containers.filter(c => c.id !== id)
   reframeEdgeWaypoints(doc,pins);syncBindings(doc)
   return [...(addedFrame?[group.id]:[]),...children.map(c => c.id)]
+}
+
+/** A locked ancestor or descendant protects a subtree from indirect edits. */
+export const isLocked=(doc:FigureDocument,id:string)=>[id,...ancestors(doc,id)].some(key=>findObject(doc,key)?.locked===true)
+export const subtreeLocked=(doc:FigureDocument,id:string)=>isLocked(doc,id)||descendants(doc,id).some(o=>o.locked)
+export const isVisible=(doc:FigureDocument,id:string)=>[id,...ancestors(doc,id)].every(key=>findObject(doc,key)?.visible!==false)
+export function rotatedBounds(o:Rect&{rotation?:number}):Rect {
+  const r=(o.rotation??0)*Math.PI/180,w=Math.abs(o.width*Math.cos(r))+Math.abs(o.height*Math.sin(r)),h=Math.abs(o.width*Math.sin(r))+Math.abs(o.height*Math.cos(r))
+  return{x:o.x+(o.width-w)/2,y:o.y+(o.height-h)/2,width:w,height:h}
+}
+export function reorderZOrder(doc:FigureDocument,ids:string[],direction:'front'|'forward'|'backward'|'back') {
+  const selected=new Set(ids)
+  function reorder<T extends FigureObject>(rows:T[]) {
+    for(const parent of new Set(rows.map(o=>o.parentId))){
+      const slots=rows.flatMap((o,i)=>o.parentId===parent?[i]:[]),siblings=slots.map(i=>rows[i]!)
+      if(direction==='front'||direction==='back')siblings.sort((a,b)=>(Number(selected.has(a.id))-Number(selected.has(b.id)))*(direction==='front'?1:-1))
+      else if(direction==='forward'){for(let i=siblings.length-2;i>=0;i--)if(selected.has(siblings[i]!.id)&&!selected.has(siblings[i+1]!.id))[siblings[i],siblings[i+1]]=[siblings[i+1]!,siblings[i]!]}
+      else for(let i=1;i<siblings.length;i++)if(selected.has(siblings[i]!.id)&&!selected.has(siblings[i-1]!.id))[siblings[i],siblings[i-1]]=[siblings[i-1]!,siblings[i]!]
+      slots.forEach((slot,i)=>{rows[slot]=siblings[i]!})
+    }
+  }
+  reorder(doc.nodes);reorder(doc.containers)
+}
+
+/** Shift constrains the original gesture delta, before snapping. */
+export function constrainDrag(dx:number,dy:number,shift:boolean) {
+  const axis=shift?(Math.abs(dx)>=Math.abs(dy)?'x':'y'):null
+  return {dx:axis==='y'?0:dx,dy:axis==='x'?0:dy,axis}
+}
+/** Prefer the deepest visible container; ties follow paint order. */
+export function dropContainer(doc:FigureDocument,ids:string[],point:{x:number;y:number}) {
+  const moving=new Set(topLevelSelection(doc,ids).flatMap(o=>[o.id,...descendants(doc,o.id).map(n=>n.id)]))
+  return [...doc.containers].reverse().filter(c=>c.id!=='stage'&&!moving.has(c.id)&&!isLocked(doc,c.id)&&isVisible(doc,c.id)&&point.x>=c.x&&point.x<=c.x+c.width&&point.y>=c.y&&point.y<=c.y+c.height)
+    .sort((a,b)=>ancestors(doc,b.id).length-ancestors(doc,a.id).length)
+    .find(c=>topLevelSelection(doc,ids).every(o=>ancestors(doc,c.id).length+2+Math.max(0,...descendants(doc,o.id).map(n=>ancestors(doc,n.id).length-ancestors(doc,o.id).length))<=6))?.id??'stage'
+}
+/** Parent references change; geometry and manually authored route pins stay in canvas space. */
+export function reparentObjects(doc:FigureDocument,ids:string[],targetId:string) {
+  const target=doc.containers.find(c=>c.id===targetId)
+  if(!target||isLocked(doc,targetId))return
+  const pins=snapshotEdgeWaypoints(doc)
+  for(const object of topLevelSelection(doc,ids)) {
+    if(!object.parentId||subtreeLocked(doc,object.id)||'interfaceFor' in object&&object.interfaceFor||object.id===targetId||ancestors(doc,targetId).includes(object.id))continue
+    object.parentId=targetId
+  }
+  reframeEdgeWaypoints(doc,pins);syncBindings(doc)
 }

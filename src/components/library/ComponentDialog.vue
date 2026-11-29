@@ -47,14 +47,14 @@ async function changeArchive(){
   try{
     const result=await editor.repository.setState(active.record.id,!active.record.archivedAt)
     if(context.value===active)active.record=result.record
-    editor.notice.value=result.record.archivedAt?'快照已归档，图件和工作副本保留':'快照已恢复，可参与本机库自动召回'
+    editor.notice.value=result.record.archivedAt?'快照已归档，图件和工作副本保留':'快照已恢复，可参与云端库自动召回'
   }catch(e){if(context.value===active)error.value=(e as Error).message}
 }
 async function openParent(id:string){
   if(openingParent.value||editingInfo.value||editor.repository.publishing.value||!/^snapshot-[a-f0-9]{64}$/.test(id))return
   const request=++parentEpoch;openingParent.value=true;error.value=''
   try{const snapshotId=id.slice(9),{asset,record}=await editor.repository.read(snapshotId);if(request===parentEpoch)context.value={mode:'repository',asset,record}}
-  catch(e){if(request===parentEpoch)error.value=e instanceof Error?e.message:'本机来源快照不可用，来源记录仍保留'}finally{if(request===parentEpoch)openingParent.value=false}
+  catch(e){if(request===parentEpoch)error.value=e instanceof Error?e.message:'云端来源快照不可用，来源记录仍保留'}finally{if(request===parentEpoch)openingParent.value=false}
 }
 function configuredAsset(): ComponentAsset {
   if(!scaled.value.asset)throw new Error(scaled.value.error||'请选择有效的组件')
@@ -91,12 +91,12 @@ function backup() {
           <ErrorMessage v-if="scaled.error" class="error-text" :message="scaled.error" />
           <Text v-if="scaled.error&&preview" class="muted-caption">当前显示原尺寸预览；调整缩放比例后可插入或导出配置。</Text>
           <Box v-if="preview && (preview.sources.length || preview.lineage.length)" class="asset-provenance"><Heading>参考与派生来源</Heading><ComponentSourceDetails v-for="(source,i) in preview.sources" :key="i" :source="source" /><Text v-if="preview.lineage.length" class="muted-caption">派生自：{{ preview.lineage.map(a => a.name).join(' → ') }}</Text></Box>
-          <Disclosure v-if="preview?.lineage.length"><DisclosureTrigger size="xs">派生详情 · {{ preview.lineage.length }} 项</DisclosureTrigger><Box v-for="(origin,index) in preview.lineage" :key="index" class="component-origin-detail"><Text>{{ origin.name }} · {{ origin.revision }}</Text><Text class="repository-directory">{{ origin.assetId }}</Text><Button v-if="/^snapshot-[a-f0-9]{64}$/.test(origin.assetId)" size="xs" variant="quiet" :aria-label="`查看本机来源 ${origin.assetId.slice(9)}`" :disabled="editingInfo||openingParent||editor.repository.publishing.value" @click="openParent(origin.assetId)">打开本机来源快照</Button></Box><Text class="muted-caption">便携来源不一定保存在当前本机库；输入组件指纹以 source- 开头，不表示已有本机快照。</Text></Disclosure>
+          <Disclosure v-if="preview?.lineage.length"><DisclosureTrigger size="xs">派生详情 · {{ preview.lineage.length }} 项</DisclosureTrigger><Box v-for="(origin,index) in preview.lineage" :key="index" class="component-origin-detail"><Text>{{ origin.name }} · {{ origin.revision }}</Text><Text class="repository-directory">{{ origin.assetId }}</Text><Button v-if="/^snapshot-[a-f0-9]{64}$/.test(origin.assetId)" size="xs" variant="quiet" :aria-label="`查看云端来源 ${origin.assetId.slice(9)}`" :disabled="editingInfo||openingParent||editor.repository.publishing.value" @click="openParent(origin.assetId)">打开云端来源快照</Button></Box><Text class="muted-caption">便携来源不一定保存在当前云端库；输入组件指纹以 source- 开头，不表示已有云端快照。</Text></Disclosure>
           <Text v-if="preview && !editingInfo" class="panel-description">插入到「{{ editor.currentContainer.value.title }}」。新建图件并插入会替换当前画布，可通过撤销恢复。</Text>
           <Text v-if="insertionProblem && !editingInfo" class="placement-message">{{ insertionProblem }}</Text>
           <ErrorMessage v-if="error" class="error-text" :message="error" />
-          <Box v-if="context?.mode==='repository'&&context.record.archivedAt" class="repository-state"><Text class="selection-title">已归档 · {{ new Date(context.record.archivedAt).toLocaleString() }}</Text><Text>不参与本机库自动召回；已有图件、工作副本和冻结任务保持。仍可导出、追溯或明确取用。</Text></Box>
-          <Text v-if="context?.mode==='repository'" class="repository-directory">本机快照 SHA-256 · {{ context.record.id }}</Text>
+          <Box v-if="context?.mode==='repository'&&context.record.archivedAt" class="repository-state"><Text class="selection-title">已归档 · {{ new Date(context.record.archivedAt).toLocaleString() }}</Text><Text>不参与云端库自动召回；已有图件、工作副本和冻结任务保持。仍可导出、追溯或明确取用。</Text></Box>
+          <Text v-if="context?.mode==='repository'" class="repository-directory">云端快照 SHA-256 · {{ context.record.id }}</Text>
           <Box v-if="preview && namedPorts(preview.figure,'stage').length" class="component-port-summary"><Text class="selection-title">可用接口</Text><Text v-for="port in namedPorts(preview.figure,'stage')" :key="port.id">{{ directionLabels[port.socket!.direction] }} · {{ port.label }} · {{ port.socket!.key }}</Text></Box>
         </Box>
       </Box>

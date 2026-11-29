@@ -155,7 +155,7 @@ export class HarnessService {
       try{if(image.viewport!==`canvas-${input.figure.canvas.width}x${input.figure.canvas.height}`)throw new Error('构图渲染须覆盖完整当前画布');const dims=rasterDimensions(image.dataUrl);if(dims.width!==image.width||dims.height!==image.height)throw new Error('构图渲染实际尺寸与元数据不匹配');if(createHash('sha256').update(canonicalFigureJson(input.figure)).digest('hex')!==image.figureSha256)throw new Error('构图渲染与工程快照不匹配');if(createHash('sha256').update(bytes).digest('hex')!==image.imageSha256)throw new Error('构图渲染字节指纹不匹配')}catch(e){throw new HarnessError(400,(e as Error).message)}
     }
     let adoptedSearch:ComponentSearchSnapshot|undefined
-    if(input.intent==='find-components'&&!this.library)throw new HarnessError(503,'当前服务未配置本机素材库')
+    if(input.intent==='find-components'&&!this.library)throw new HarnessError(503,'当前服务未配置云端素材库')
     if(input.componentSearchRunId){
       const source=this.getRun(input.componentSearchRunId);adoptedSearch=this.getComponentSearch(input.componentSearchRunId)
       if(source.sessionId!==input.sessionId)throw new HarnessError(409,'只能采用当前会话找到的素材')
@@ -163,8 +163,8 @@ export class HarnessService {
       if(!isDeepStrictEqual(input.inputImage,adoptedSearch.inputImage))throw new HarnessError(409,'采用素材时必须沿用检索时的实际裁片')
       input.catalogue=clone(adoptedSearch.catalogue)
     }
-    if(input.libraryReview&&!input.librarySearch)throw new HarnessError(400,'助手筛选素材需要开启本机库自动检索')
-    if(input.librarySearch&&(input.task||input.chartData||input.refineFromRunId||input.auditRepair||input.compositionPlanRunId))throw new HarnessError(400,'本机自动召回仅用于普通绘图和规划，其他任务使用已固定的素材')
+    if(input.libraryReview&&!input.librarySearch)throw new HarnessError(400,'助手筛选素材需要开启云端库自动检索')
+    if(input.librarySearch&&(input.task||input.chartData||input.refineFromRunId||input.auditRepair||input.compositionPlanRunId))throw new HarnessError(400,'云端自动召回仅用于普通绘图和规划，其他任务使用已固定的素材')
     if(input.cataloguePreview){try{const preview=input.cataloguePreview;validateCataloguePreviewLayout(input.catalogue,preview);if(createHash('sha256').update(catalogueSnapshotJson(input.catalogue)).digest('hex')!==preview.snapshotSha256)throw new Error('组件图谱对应的素材快照已变化');const bytes=Buffer.from(preview.dataUrl.split(',')[1]!,'base64'),dimensions=rasterDimensions(preview.dataUrl);if(createHash('sha256').update(bytes).digest('hex')!==preview.sha256||dimensions.width!==preview.width||dimensions.height!==preview.height)throw new Error('组件图谱字节指纹或实际尺寸不符')}catch(e){throw new HarnessError(400,(e as Error).message)}}
     if(session.plan&&session.plan!==planId)throw new HarnessError(409,'当前会话正在分区核对，请先停止计划')
     if (session.active) throw new HarnessError(409, '当前会话已有运行，请等待或停止后重试')
@@ -209,11 +209,11 @@ export class HarnessService {
     if(input.task){try{input.referenceId=referenceForReconstruction(input.figure,input.task).id;harnessPrompt(input)}catch(error){throw new HarnessError(400,error instanceof Error?error.message:'重建范围无效')}}
     if(input.task&&input.inputImage){try{validateReconstructionImage(input.figure,input.task,input.inputImage);const dimensions=rasterDimensions(input.inputImage.dataUrl);if(dimensions.width!==input.inputImage.width||dimensions.height!==input.inputImage.height)throw new Error('裁片实际像素尺寸与坐标元数据不匹配')}catch(error){throw new HarnessError(400,(error as Error).message)}}
     if(input.librarySearch){
-      if(!this.library)throw new HarnessError(503,'当前服务未配置本机素材库，请关闭本机库自动检索后重试')
+      if(!this.library)throw new HarnessError(503,'当前服务未配置云端素材库，请关闭云端库自动检索后重试')
       try{
         if(input.libraryReview){selectionInputs=prepareComponentSelection(this.library,input.content,input.catalogue);input.catalogue=[];repositoryRecall=selectionInputs.report}
         else{const recalled=recallComponentCatalogue(this.library,input.content,input.catalogue);input.catalogue=clone(recalled.catalogue);repositoryRecall=recalled.report}
-      }catch(error){throw new HarnessError(503,error instanceof Error&&!('issues'in error)?error.message:'本机素材召回失败，请检查素材库或关闭自动检索')}
+      }catch(error){throw new HarnessError(503,error instanceof Error&&!('issues'in error)?error.message:'云端素材召回失败，请检查素材库或关闭自动检索')}
     }
     if(!planId)session.retainedCandidate=input.componentSearchRunId??input.compositionPlanRunId??audit?.info.parentRunId??(auditRepair?input.refineFromRunId:undefined)
     const referenceInputs=selectedReferenceInputs(input).map(info=>({...info,inputSha256:createHash('sha256').update(Buffer.from(input.figure.references.find(r=>r.id===info.id)!.dataUrl.split(',')[1]!,'base64')).digest('hex')}))
@@ -233,7 +233,7 @@ export class HarnessService {
       this.runs.delete(removed.id);session.omitted++
     }
     this.pruneRuns()
-    this.emit(run, 'run.started', '正在连接本机 Harness')
+    this.emit(run, 'run.started', '正在连接云端 Harness')
     run.done = this.execute(session, run, input,audit,repairEvidence)
     return run
   }
@@ -349,11 +349,11 @@ export class HarnessService {
     return componentSearchSnapshotSchema.parse(clone(value))
   }
   async feedbackContext(id:string,key:string){
-    if(!this.library)throw new HarnessError(503,'当前服务未配置本机反馈存储')
+    if(!this.library)throw new HarnessError(503,'当前服务未配置云端反馈存储')
     const saved=this.library.feedbackContext(id,key);if(saved)return saved
     const run=this.getRun(id);if(run.status==='running')throw new HarnessError(409,'请等待本轮结束后核对素材适用性')
     const summary=this.summary(id),report=summary.repositoryRecall?clone(summary.repositoryRecall):undefined,candidate=run.feedbackCandidates?.find(row=>row.key===key),provider=this.sessions.get(run.sessionId)?.info.kind
-    if(!report||!candidate)throw new HarnessError(404,'本轮冻结素材已清理或未包含此项，已有反馈可在本机记录查看')
+    if(!report||!candidate)throw new HarnessError(404,'本轮冻结素材已清理或未包含此项，已有反馈可在云端记录查看')
     if(!provider)throw new HarnessError(404,'本轮会话已清理')
     let text:string;try{text=await readFile(candidate.path,'utf8')}catch{throw new HarnessError(503,'本轮冻结素材文件不可用，未改用当前素材库内容')}
     if(createHash('sha256').update(text).digest('hex')!==candidate.sha256)throw new HarnessError(503,'本轮冻结素材指纹不符')
@@ -362,7 +362,7 @@ export class HarnessService {
     return{format:'fastfigure.retrieval-feedback' as const,version:1 as const,id:createHash('sha256').update(feedbackCanonicalJson(context)).digest('hex'),context,revisions:[]}
   }
   async recordFeedback(id:string,value:unknown){
-    if(!this.library)throw new HarnessError(503,'当前服务未配置本机反馈存储')
+    if(!this.library)throw new HarnessError(503,'当前服务未配置云端反馈存储')
     const input=feedbackInputSchema.safeParse(value);if(!input.success)throw new HarnessError(400,'反馈参数无效，请选择适用性并限制说明在 1000 字以内')
     const receipt=this.library.feedbackReceipt(id,input.data);if(receipt)return receipt
     const sample=await this.feedbackContext(id,input.data.componentKey)
@@ -546,7 +546,7 @@ export class HarnessService {
       else if(input.task)this.emit(run,'activity',input.task.kind==='reconstruct'?'正在识别选定原图区域，结果将转换为可编辑图元':'已固定分区对象与版本，正在生成局部修复补丁')
       else if(input.chartData){await writeFile(join(directory,'chart-data.json'),JSON.stringify(input.chartData),{mode:0o600});this.emit(run,'activity',`已固定 ${input.chartData.rows.length} 行、${input.chartData.columns.length} 列数据，正在分析可视化形式与字段映射`)}
       if (input.catalogue.length) this.emit(run, 'activity', `已附带 ${input.catalogue.length} 个参考组件快照`)
-      const recalled=this.summary(run.id).repositoryRecall;if(recalled)this.emit(run,'activity',`${recalled.fromPlanRunId?'沿用方案固定的本机素材':'本机库文字匹配'}：${recalled.matches.filter(row=>row.decision==='included'||row.decision==='already-attached').length} 项进入本轮清单，适用性仍须核对`)
+      const recalled=this.summary(run.id).repositoryRecall;if(recalled)this.emit(run,'activity',`${recalled.fromPlanRunId?'沿用方案固定的云端素材':'云端库文字匹配'}：${recalled.matches.filter(row=>row.decision==='included'||row.decision==='already-attached').length} 项进入本轮清单，适用性仍须核对`)
       await writeFile(join(directory, 'context.txt'), prompt, { mode: 0o600 })
       const images: { path: string; dataUrl: string }[]=[]
       const sources=input.task?input.figure.references.filter(r=>r.id===input.referenceId):referenceInputs.map(info=>input.figure.references.find(r=>r.id===info.id)!)
@@ -633,7 +633,7 @@ export class HarnessService {
     for(const saved of value.sessions){
       const adapter=this.factory(saved.info.kind)
       if(adapter instanceof ClientAdapter&&saved.remoteSession)adapter.restoreSession(saved.remoteSession)
-      const turns=saved.turns.map(turn=>turn.status==='running'?{...turn,status:'failed' as const,error:'页面关闭中断了本地结果校验。执行记录保留在 Harness，请核对后重新生成。'}:turn)
+      const turns=saved.turns.map(turn=>turn.status==='running'?{...turn,status:'failed' as const,error:'页面关闭中断了结果校验。执行记录保留在 Harness，请核对后重新生成。'}:turn)
       this.sessions.set(saved.info.id,{info:saved.info,adapter,turns,omitted:saved.omitted})
     }
     for(const run of value.runs)if(this.sessions.has(run.sessionId))this.runs.set(run.id,{...run,controller:new AbortController(),listeners:new Set()})

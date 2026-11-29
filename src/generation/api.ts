@@ -1,3 +1,4 @@
+import {activeAccess} from '../product/context'
 import {historyPersistenceError} from '../product/generation-state'
 import {records,putRecord} from '../product/api'
 import {HarnessService} from './service'
@@ -17,6 +18,7 @@ export function draftImageURL(id:string){if(!imageURLs.has(id)){const image=draf
 // Only project storage and Harness execution use HTTP, through the authenticated Go service.
 export async function figureFetch(input:RequestInfo|URL,init?:RequestInit):Promise<Response>{
  const url=new URL(String(input),location.origin),path=url.pathname,method=init?.method??'GET';if(!/^\/api\/(harness|image-drafts|component-library)\//.test(path)&&!['/api/harness/status','/api/harness/sessions'].includes(path))return fetch(input,init)
+ if(activeAccess.value&&(!activeAccess.value.canRead||(method!=='GET'&&!activeAccess.value.canWrite)||(!path.startsWith('/api/component-library/')&&!activeAccess.value.canUseHarness)))return Response.json({error:'当前角色不允许此操作'},{status:403})
  try{await loadHistory();init?.signal?.throwIfAborted();const body=typeof init?.body==='string'?JSON.parse(init.body):undefined
  if(path.startsWith('/api/component-library/')){
   await library.refresh();const rest=path.slice('/api/component-library/'.length),query=Object.fromEntries(url.searchParams)

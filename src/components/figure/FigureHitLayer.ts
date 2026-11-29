@@ -42,7 +42,7 @@ function smallMarker(node:FigureNode){const paint=node.visual;if((paint?.fill===
 export function figureHitLayers(scene:SvgElement[],figure:FigureDocument,actions:Actions,options:Options):VNode[]{
   const nodes=new Map(figure.nodes.map(node=>[node.id,node]))
   function pathUnderPointer(event:PointerEvent){
-    if(!event.altKey||options.connectMode)return
+    if(!event.altKey||!event.ctrlKey||options.connectMode)return
     const target=event.currentTarget as SVGElement,svg=target.ownerSVGElement
     if(!svg)return
     for(const element of svg.ownerDocument.elementsFromPoint(event.clientX,event.clientY)){
@@ -62,19 +62,20 @@ export function figureHitLayers(scene:SvgElement[],figure:FigureDocument,actions
     return h('g',{...item.attrs,tabindex:0,role:'button','aria-label':`选择 ${node.label||node.name||nodeKindLabels[node.kind]}`,...(node.path?{'data-path-hit':node.id}:{}),...(wide?{'data-stroke-hit':node.id}:{}),style:options.selectionOnly?'cursor:pointer':'cursor:move',
       onPointerdown:(event:PointerEvent)=>down(node.id,event),
       onDblclick:(event:MouseEvent)=>{event.stopPropagation();if(options.selectionOnly)return;actions.edit(node.id,(event.target as Element).closest('[data-edit-field]')?.getAttribute('data-edit-field')??'label')},
-      onKeydown:(event:KeyboardEvent)=>{if(event.key==='F2'&&!options.selectionOnly){event.preventDefault();event.stopPropagation();actions.edit(node.id,'label')}else if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();actions.select(node.id,event.shiftKey||options.selectionOnly&&(event.ctrlKey||event.metaKey))}},
+      onKeydown:(event:KeyboardEvent)=>{if((event.key==='F2'||event.key==='Enter'&&options.selectedIds.length===1&&options.selectedIds[0]===node.id)&&!options.selectionOnly){event.preventDefault();event.stopPropagation();actions.edit(node.id,'label')}else if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();actions.select(node.id,event.shiftKey||options.selectionOnly&&(event.ctrlKey||event.metaKey))}},
     },[...(node.name&&!node.label?[h('title',{},node.name)]:[]),...(item.children??[]).map(child=>hitGraphic(child,wide))])
   }
   function collect(item:SvgElement|string,bucket:'strokes'|'markers'|'objects'):VNode|null{
     if(typeof item==='string'||item.tag==='defs'||hidden(item))return null
-    const id=item.attrs?.['data-object-id'],node=id===undefined?undefined:nodes.get(String(id)),edge=item.attrs?.['data-edge-id']
+    const id=item.attrs?.['data-object-id'],node=id===undefined?undefined:nodes.get(String(id)),edge=item.attrs?.['data-edge-id']??item.attrs?.['data-edge-label']
     if(edge!==undefined){
       if(bucket!=='strokes'||options.connectMode||options.selectionOnly)return null
       const edgeId=String(edge),index=figure.edges.findIndex(row=>row.id===edgeId)
-      return h('path',{d:item.attrs!.d,fill:'none',stroke:'transparent','stroke-width':12,'vector-effect':'non-scaling-stroke','pointer-events':'stroke',tabindex:0,role:'button','aria-label':`选择连接 ${index+1}`,'data-edge-handle':edgeId,'aria-pressed':options.selectedIds.includes(edgeId),style:'cursor:pointer',
-        onPointerdown:(event:PointerEvent)=>{event.stopPropagation();actions.select(edgeId,event.shiftKey)},
-        onKeydown:(event:KeyboardEvent)=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();actions.select(edgeId,event.shiftKey)}},
-      })
+      return h(item.attrs?.['data-edge-label']?'g':'path',{d:item.attrs!.d,fill:'none',stroke:'transparent','stroke-width':12,'vector-effect':'non-scaling-stroke','pointer-events':'stroke',tabindex:0,role:'button','aria-label':`选择连接 ${index+1}`,'data-edge-handle':edgeId,'aria-pressed':options.selectedIds.includes(edgeId),style:'cursor:pointer',
+        onPointerdown:(event:PointerEvent)=>{event.stopPropagation();if(event.button===0)actions.select(edgeId,event.shiftKey)},
+        onDblclick:(event:MouseEvent)=>{event.stopPropagation();if(!options.selectionOnly)actions.edit(edgeId,'edge-label')},
+        onKeydown:(event:KeyboardEvent)=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();if(event.key==='Enter'&&options.selectedIds.length===1&&options.selectedIds[0]===edgeId&&!options.selectionOnly)actions.edit(edgeId,'label');else actions.select(edgeId,event.shiftKey)}},
+      },item.attrs?.['data-edge-label']?(item.children??[]).map(child=>hitGraphic(child,false)):[])
     }
     if(node){
       const strokeOnly=!!node.path&&pathFill(resolveStyle(figure,node.parentId),node.visual)==='none'

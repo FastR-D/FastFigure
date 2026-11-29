@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { Box, Button, Text } from '@fastrd/ui-vue'
+import { Box, Button, Text, Link } from '@fastrd/ui-vue'
+import {activeUser} from '../../product/context'
+import {productAPI,mutation} from '../../product/api'
+import {clearPrivateCacheIdentity} from '../../core/privateCache'
+const logoutError=ref('')
+async function logout(){try{await productAPI('/api/auth/logout',mutation('POST'));clearPrivateCacheIdentity();location.assign('/login')}catch(e){logoutError.value=(e as Error).message}}
 const emit = defineEmits<{ project: []; help: [] }>()
 const open = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -24,10 +29,10 @@ onBeforeUnmount(() => { clearTimeout(timer); document.removeEventListener('point
 </script>
 <template>
   <Box class="figure-account-menu" @pointerenter="enter" @pointerleave="leave" @focusout="blur" @keydown.esc.stop="escape">
-    <Button variant="quiet" class="figure-account-trigger" aria-label="工作空间菜单" aria-haspopup="menu" :aria-expanded="open" @click="open = true" @keydown.down.prevent="() => { open = true; focusItem() }" @keydown.up.prevent="() => { open = true; focusItem(true) }"><Text class="figure-account-avatar">F</Text></Button>
+    <Button variant="quiet" class="figure-account-trigger" aria-label="工作空间菜单" aria-haspopup="menu" :aria-expanded="open" @click="open = true" @keydown.down.prevent="() => { open = true; focusItem() }" @keydown.up.prevent="() => { open = true; focusItem(true) }"><Text class="figure-account-avatar">{{ (activeUser?.name||'U').slice(0,1) }}</Text></Button>
     <Box v-if="open" role="menu" aria-label="工作空间菜单" class="figure-account-popover" @keydown="keys">
-      <Box class="figure-account-identity"><Text as="strong">本地工作空间</Text><Text>图件保存在当前设备</Text></Box>
-      <Button role="menuitem" variant="quiet" @click="() => { close(); emit('project') }">工程管理</Button>
+      <Box class="figure-account-identity"><Text as="strong">{{ activeUser?.name }}</Text><Text>{{ activeUser?.email }}</Text></Box>
+      <Link href="/panel" role="menuitem">返回面板</Link><Button role="menuitem" variant="quiet" @click="logout">退出登录</Button><Text v-if="logoutError" role="alert">{{ logoutError }}</Text><Button role="menuitem" variant="quiet" @click="() => { close(); emit('project') }">工程管理</Button>
       <Button role="menuitem" variant="quiet" @click="() => { close(); emit('help') }">使用指南</Button>
     </Box>
   </Box>

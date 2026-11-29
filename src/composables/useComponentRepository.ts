@@ -8,9 +8,9 @@ import {createComponentImport} from './useComponentImport'
 
 async function api(path:string,body?:unknown){
   let response:Response
-  try{response=await figureFetch(`/api/component-library${path}`,{signal:AbortSignal.timeout(20_000),...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})})}catch(e){if(e instanceof Error&&e.name==='TimeoutError')throw new Error(body===undefined?'本机素材读取超时，请稍后重试':'本机素材请求超时，写入结果未知；可用同一份冻结内容重试',{cause:e});throw e}
-  let result:unknown;try{result=await response.json()}catch{throw new Error('本机素材接口不可用，请通过 pnpm dev 或 pnpm preview 运行')}
-  if(!response.ok)throw new Error(result&&typeof result==='object'&&'error'in result?String(result.error):'本机素材请求失败')
+  try{response=await figureFetch(`/api/component-library${path}`,{signal:AbortSignal.timeout(20_000),...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})})}catch(e){if(e instanceof Error&&e.name==='TimeoutError')throw new Error(body===undefined?'云端素材读取超时，请稍后重试':'云端素材请求超时，写入结果未知；可用同一份冻结内容重试',{cause:e});throw e}
+  let result:unknown;try{result=await response.json()}catch{throw new Error('云端素材接口不可用，请刷新或重新登录')}
+  if(!response.ok)throw new Error(result&&typeof result==='object'&&'error'in result?String(result.error):'云端素材请求失败')
   return result
 }
 export function createComponentRepository(){

@@ -1,5 +1,10 @@
-import {activeProject} from '../product/context'
-import {productAPI,projectURL,type ProductProject} from '../product/api'
+import {copyObjects,pasteObjects,type SelectionClipboard} from '../core/selectionClipboard'
+import {reparentObjects,reorderZOrder,isLocked,isVisible,subtreeLocked} from '../core/geometry'
+import {setEdgeWaypointFrame} from '../core/edgeWaypoints'
+import {anchor,type Port,type FigureEdge,type EdgeRouting} from '../core/model'
+import {routeEdge,routePoint} from '../core/routing'
+import {activeProject,activeAccess} from '../product/context'
+import {productAPI,projectURL,ProductAPIError,mutation,type ProductProject} from '../product/api'
 import {editableFigure} from '../core/editableFigure'
 import {canvasNodeTextStyle,canvasContainerTextStyle} from '../core/typography'
 import {moveEdgeWaypoint,removeEdgeWaypoint} from '../core/edgeWaypoints'
@@ -7,7 +12,7 @@ import {applyFigureTheme} from '../core/figureThemes'
 import type {SketchStyle} from '../core/sketchStyle'
 import type {ComponentCaptureOrigin} from '../core/componentCaptureContract'
 import {publicationSettingsSchema,type PublicationSettings} from '../core/publicationContract'
-import { computed, inject, ref, shallowRef, watch, type InjectionKey } from 'vue'
+import { computed, inject, ref, shallowRef, watch, getCurrentScope, onScopeDispose, type InjectionKey } from 'vue'
 import { clone, maxProjectBytes,createBlank, createExample, isPrimitive, parseDocument, rootContainer, type AccentId, type EvidenceRegion, type FigureDocument, type FigureNode, type NodeKind, type ReferenceImage, type StyleId } from '../core/model'
 import { alignObjects, allObjects, arrangeObjects, childrenOf, contains, descendants, findObject, fitTransparentAncestors, groupObjects, moveObjects, parentOf, resizeObject, resolveStyle, topLevelSelection, ungroupObject, type AlignMode, type Rect } from '../core/geometry'
 import { componentDocument, instantiateComponent,instantiateComponentAt, type ComponentAsset } from '../core/assets'
@@ -46,12 +51,15 @@ type MaterialPanel = 'components' | 'layers' | 'styles' | 'references' | 'icons'
 
 
 export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(figure:FigureDocument)=>boolean}) {
+  const writable=computed(()=>storage?true:activeProject.value?activeAccess.value?.canWrite===true:true)
+  const syncState=ref<'synced'|'saving'|'dirty'|'conflict'|'error'>('synced')
+  let autosave:ReturnType<typeof setTimeout>|undefined,hydrating=false,disposed=false
   const libraryDrag=createLibraryDrag()
   const figure = ref<FigureDocument>(editableFigure(createExample()))
   const root = computed(() => rootContainer(figure.value))
   const selectedIds = ref<string[]>(['stage'])
   const selectedId = computed({ get: () => selectedIds.value.at(-1) ?? 'stage', set: (id: string) => { selectedIds.value = [id] } })
-  const activePanel = ref<MaterialPanel | 'assistant'>('components')
+  const activePanel = ref<MaterialPanel | 'assistant' | 'collaboration'>(writable.value?'components':'collaboration')
   let previousMaterialPanel: MaterialPanel = 'components'
   const assistantSeed = ref(''), textTarget = ref<'label' | 'description'>('label')
   const assistantReferenceId=ref('')
@@ -81,15 +89,19 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
   const blockedRoutes = computed(() => [...routes.value].filter(([, route]) => route.status === 'blocked'))
   const connectMode = ref(false), connectionSource = ref<string | null>(null)
   const zoom = ref(100), viewReset=ref(0),textCheckOpen=ref(false),arrowDrawMode=ref(false),arrowEditId=ref<string|null>(null),arrowPointCount=ref(0),arrowFinishRequest=ref(0), showGrid = ref(true), saved = ref(true)
-  function setZoom(value:number){if(Number.isFinite(value))zoom.value=Math.max(25,Math.min(300,Math.round(value)))}
-  function fitCanvas(){zoom.value=100;viewReset.value++}
+  function setZoom(value:number){if(Number.isFinite(value))zoom.value=Math.max(1,Math.min(800,Math.round(value*100)/100))}
+  const handTool=ref(false),leftPanelOpen=ref(true),rightPanelOpen=ref(true),commandOpen=ref(false),manipulating=ref(false)
+  function selectTool(tool:'select'|'hand'|'connect'|'arrow'){handTool.value=tool==='hand';connectMode.value=writable.value&&tool==='connect';arrowDrawMode.value=writable.value&&tool==='arrow';connectionSource.value=null;arrowEditId.value=null}
+  const fitTarget=ref<'canvas'|'selection'>('canvas'),snapToGrid=ref(false),spacePan=ref(false),edgeLabelFocus=ref(0)
+  function fitCanvas(){fitTarget.value='canvas';viewReset.value++}
+  function fitSelection(){fitTarget.value='selection';viewReset.value++}
   function setCanvasSize(axis:'width'|'height',value:number){
     if(figure.value.canvas[axis]===value)return true
     const changed=update(doc=>resizeCanvas(doc,axis==='width'?value:doc.canvas.width,axis==='height'?value:doc.canvas.height))
     if(changed){fitCanvas();notice.value=`画布尺寸已更新为 ${figure.value.canvas.width} × ${figure.value.canvas.height}`}
     return changed
   }
-  function nudgeSelection(dx:number,dy:number){beginDrag();moveSelection(dx,dy);endDrag()}
+  function nudgeSelection(dx:number,dy:number){if(textEdit.value)return;beginDrag();moveSelection(dx,dy);endDrag()}
   const storageError = ref(''), notice = ref('')
   const past = ref<FigureDocument[]>([]), future = ref<FigureDocument[]>([])
   const selectedNode = computed(() => figure.value.nodes.find(n => n.id === selectedId.value))
@@ -106,23 +118,61 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
     const evidence = selectedIds.value.length === 1 ? findObject(figure.value, selectedId.value)?.evidence : undefined
     evidenceRegion.value = evidence?.image && evidence.image.sha256 === activeReference.value?.sha256 ? clone(evidence.image.region) : { ...wholeImage }
   })
-  let dragBefore: FigureDocument | null = null
+  let dragBefore: FigureDocument | null = null,dragSelectionBefore:string[]=[]
   if(storage){const initial=storage.read();if(initial)figure.value=editableFigure(initial)}
   else if(activeProject.value?.payload.figure) figure.value=editableFigure(activeProject.value.payload.figure)
-  watch(figure, () => { saved.value = false }, { deep: true, flush: 'sync' })
+  else if(activeProject.value){figure.value=editableFigure(createBlank());figure.value.title=activeProject.value.name}
+  function scheduleSave(){clearTimeout(autosave);if(!storage&&activeProject.value&&writable.value&&!disposed&&syncState.value!=='conflict')autosave=setTimeout(()=>{if(dragBefore){scheduleSave();return}void save()},1500)}
+  watch(figure, () => {if(hydrating)return;saved.value=false;if(syncState.value!=='conflict')syncState.value='dirty';scheduleSave()}, { deep: true, flush: 'sync' })
+  function dispose(){disposed=true;clearTimeout(autosave)}
+  if(getCurrentScope())onScopeDispose(dispose)
   function commit(before: FigureDocument) {
     if (JSON.stringify(before) === JSON.stringify(figure.value)) return
     past.value = [...past.value.slice(-49), before]; future.value = []; saved.value = false
   }
   function update(action: (doc: FigureDocument) => void): boolean {
+    if(!writable.value)return false
     const before = clone(figure.value), candidate = clone(figure.value)
     try {
-      action(candidate); figure.value = editableFigure(candidate); commit(before); return true
+      action(candidate); figure.value = editableFigure(candidate); if(!dragBefore)commit(before); return true
     } catch (error) {
       notice.value = error instanceof Error ? ('issues' in error ? '操作超出容器或尺寸限制，请调整后重试' : error.message) : '操作未能完成'
       return false
     }
   }
+  const clipboard=shallowRef<SelectionClipboard|null>(null),styleClipboard=shallowRef<(Pick<FigureNode,'visual'|'textStyle'|'descriptionStyle'>&{edgeAppearance?:FigureEdge['appearance']})|null>(null)
+  let pasteCount=0
+  function copySelection(){clipboard.value=copyObjects(figure.value,selectedIds.value);pasteCount=0;notice.value='已复制选区'}
+  function pasteSelection(){if(!clipboard.value)return;let ids:string[]=[];if(update(doc=>{ids=pasteObjects(doc,clipboard.value!,{x:20*(pasteCount+1),y:20*(pasteCount+1)})})){selectedIds.value=ids;pasteCount++}}
+  function duplicateSelection(ids=selectedIds.value,offset={x:20,y:20},duringDrag=false){
+    const copied=copyObjects(figure.value,ids);let next:string[]=[]
+    if(duringDrag){if(!writable.value)return next;try{const candidate=clone(figure.value);next=pasteObjects(candidate,copied,offset);figure.value=editableFigure(candidate);selectedIds.value=next}catch{notice.value='空间不足，无法复刻选区';return []}}
+    else if(update(doc=>{next=pasteObjects(doc,copied,offset)}))selectedIds.value=next
+    return next
+  }
+  function copyStyle(){const o=findObject(figure.value,selectedId.value),edge=selectedEdge.value;if(o)styleClipboard.value=clone({visual:o.visual??{},textStyle:o.textStyle??{},...('kind'in o?{descriptionStyle:o.descriptionStyle??{}}:{})});else if(edge)styleClipboard.value={edgeAppearance:clone(edge.appearance??{})};if(o||edge)notice.value='已复制样式'}
+  function pasteStyle(){if(styleClipboard.value)update(doc=>{for(const id of selectedIds.value){const o=findObject(doc,id);if(o&&!isLocked(doc,id)&&!styleClipboard.value!.edgeAppearance)Object.assign(o,clone(styleClipboard.value!));const e=doc.edges.find(e=>e.id===id);if(e&&styleClipboard.value!.edgeAppearance)e.appearance=clone(styleClipboard.value!.edgeAppearance)}})}
+  function reorderSelection(direction:'front'|'forward'|'backward'|'back',ids=selectedIds.value){update(doc=>reorderZOrder(doc,ids,direction))}
+  function setRotation(id:string,deg:number,drag=false){const action=(doc:FigureDocument)=>{const o=findObject(doc,id);if(o&&!subtreeLocked(doc,id)&&Number.isFinite(deg))o.rotation=Math.max(-360,Math.min(360,deg))};if(drag){if(writable.value)action(figure.value)}else update(action)}
+  function toggleLocked(ids=selectedIds.value){update(doc=>{const objects=allObjects(doc).filter(o=>ids.includes(o.id)),value=!objects.every(o=>o.locked);objects.forEach(o=>{o.locked=value})})}
+  function toggleVisible(ids=selectedIds.value){update(doc=>{const objects=allObjects(doc).filter(o=>ids.includes(o.id)),value=objects.some(o=>o.visible===false);objects.forEach(o=>{o.visible=value})})}
+  function updateEdgeLabel(id:string,label:string,labelPosition?:number){update(doc=>{const e=doc.edges.find(e=>e.id===id);if(e){e.label=label;if(labelPosition!==undefined)e.labelPosition=labelPosition}})}
+  function setEdgeRouting(id:string,routing:EdgeRouting){update(doc=>{const e=doc.edges.find(e=>e.id===id);if(!e)return;if(routing==='manual'){if(!e.manualRoute)setEdgeWaypointFrame(doc,e,[routePoint(routeEdge(doc,e))],'horizontal')}else{e.routing=routing;delete e.manualRoute}})}
+  function editEdgeLabel(id:string){beginTextEdit(id)}
+  function connectObjects(source:string,target:string,sourcePort:Port,targetPort:Port){
+    if(source===target)return false
+    return update(doc=>{const a=doc.nodes.find(n=>n.id===source),b=doc.nodes.find(n=>n.id===target);doc.edges.push({id:`e-${crypto.randomUUID()}`,source,target,sourcePort:a?.socket?.side??sourcePort,targetPort:b?.socket?.side??targetPort})})
+  }
+  function quickAdd(id:string,side:Port){
+    const original=findObject(figure.value,id);if(!original||!original.parentId||isLocked(figure.value,id))return
+    const nodeId=`n-${crypto.randomUUID()}`,opposite:Record<Port,Port>={left:'right',right:'left',top:'bottom',bottom:'top'}
+    if(update(doc=>{
+      const source=findObject(doc,id)!,w='kind'in source?source.width:140,h='kind'in source?source.height:66,[px,py]=anchor(source,side)
+      const node:FigureNode={id:nodeId,parentId:source.parentId!,kind:'kind'in source&&!['path','port'].includes(source.kind)?source.kind:'rectangle',label:'新节点',width:w,height:h,x:side==='left'?px-w-60:side==='right'?px+60:px-w/2,y:side==='top'?py-h-60:side==='bottom'?py+60:py-h/2,visual:clone(source.visual??{})}
+      doc.nodes.push(node);const edge:FigureEdge={id:`e-${crypto.randomUUID()}`,source:id,target:nodeId,sourcePort:side,targetPort:opposite[side]};doc.edges.push(edge)
+    }))selectedIds.value=[nodeId]
+  }
+  function matchSize(axis:'width'|'height'){const reference=selectedObjects.value[0];if(reference)update(doc=>{for(const id of selectedIds.value){const o=findObject(doc,id);if(o)resizeObject(doc,id,axis==='width'?reference.width:o.width,axis==='height'?reference.height:o.height)}})}
   function setPublication(settings?:PublicationSettings){return update(doc=>{if(settings)doc.publication=publicationSettingsSchema.parse(settings);else delete doc.publication})}
   function select(id: string, additive = false) {
     if(connectMode.value&&figure.value.containers.some(c=>c.id===id)){
@@ -151,7 +201,7 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
     } else selectedId.value = id
   }
   function selectRegion(rect: Rect, additive = false) {
-    const ids = allObjects(figure.value).filter(o => o.id !== 'stage' && !('interfaceFor' in o&&o.interfaceFor) && contains(rect, o)).map(o => o.id)
+    const ids = allObjects(figure.value).filter(o => o.id !== 'stage' && isVisible(figure.value,o.id) && !('interfaceFor' in o&&o.interfaceFor) && contains(rect, o)).map(o => o.id)
     const merged = [...new Set([...(additive ? selectedIds.value.filter(x => x !== 'stage') : []), ...ids])]
     selectedIds.value = [...topLevelSelection(figure.value, merged).map(o => o.id),...merged.filter(id=>figure.value.edges.some(e=>e.id===id))]
     if (!selectedIds.value.length) selectedId.value = 'stage'
@@ -177,7 +227,7 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
     if (update(doc => doc.nodes.push(node))) { selectedId.value = node.id; notice.value = `已添加${label}，可拖动调整位置`;return true }
     return false
   }
-  async function dropLibraryItem(item:LibraryDragItem,point:CanvasPoint){
+  async function dropLibraryItem(item:LibraryDragItem,point:CanvasPoint){if(!writable.value)return false;
     try{
       let inserted:boolean|undefined
       if(item.kind==='node')inserted=addNode(item.nodeKind,item.label,item.extras,point)
@@ -196,7 +246,7 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
       return!!inserted
     }catch(error){notice.value=error instanceof Error&&!('issues'in error)?error.message:'插入失败：请检查容器层级与尺寸限制';return false}
   }
-  function insertComponent(asset: ComponentAsset, keepAppearance = true, newCanvas = false): boolean {
+  function insertComponent(asset: ComponentAsset, keepAppearance = true, newCanvas = false): boolean {if(!writable.value)return false;
     try {
       const inserted = newCanvas ? { document: componentDocument(asset, keepAppearance, activeStyle.value), containerId: 'stage' }
         : instantiateComponent(figure.value, asset, currentContainer.value.id, keepAppearance)
@@ -207,7 +257,7 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
       return true
     } catch (error) { notice.value = error instanceof Error && !('issues' in error) ? error.message : '插入失败：请检查容器层级与尺寸限制'; return false }
   }
-  function applyRecipePreview(result:RecipeUpdateResult){
+  function applyRecipePreview(result:RecipeUpdateResult){if(!writable.value)return false;
     if(JSON.stringify(figure.value)!==result.baseKey){notice.value='画布已变化，请重新打开组合参数';return false}
     if(!result.changed)return false
     try{const next=editableFigure(result.document),before=clone(figure.value);figure.value=next;commit(before);selectedId.value=result.containerId;recipeDialogId.value=null;notice.value='已更新组合参数，外部连接和另加对象保留，可单步撤销';return true}
@@ -237,10 +287,10 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
       if (object) { if ('label' in object) {const structure=nodeStructure(object);if(structure&&!object.structure)object.structure=clone(structure);if(object.label!==value)delete object.textRuns;object.label = value;reflowText(object);fitTransparentAncestors(doc,object.id)} else object.title = value }
     })
   }
-  function beginTextEdit(id: string, field: TextEditField = 'label') {
+  function beginTextEdit(id: string, field: TextEditField = 'label') {if(!writable.value)return;
     const object = findObject(figure.value, id)
-    if (!object||!('kind' in object)||['path','port','image'].includes(object.kind)) return
-    selectedId.value = id; textTarget.value = field==='description'?'description':'label'; textEdit.value = { id, field:'kind' in object?field:'label' }
+    if ((!object&&!figure.value.edges.some(e=>e.id===id))||object&&(isLocked(figure.value,id)||'kind' in object&&['path','port','image'].includes(object.kind))) return
+    selectedId.value = id; textTarget.value = field==='description'?'description':'label'; textEdit.value = { id, field:object&&'kind' in object?field:'label' }
     connectMode.value = false; connectionSource.value = null
   }
   function finishTextEdit(value: string, cancel = false) {
@@ -248,7 +298,8 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
     if (!edit || cancel) return
     update(doc => {
       const object = findObject(doc, edit.id)
-      if (!object) return
+      if (!object) {const edge=doc.edges.find(e=>e.id===edit.id);if(edge)edge.label=value;return}
+      if (isLocked(doc,object.id))return
       if ('kind' in object) {
         const inferred=nodeStructure(object);if(inferred&&!object.structure)object.structure=clone(inferred)
         if(edit.field.startsWith('structure:')) {
@@ -257,7 +308,7 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
           const labels=structureLabels(structure);labels[index]=value;object.structure={...structure,labels}
         } else if (edit.field === 'description') object.description = value; else {if(object.label!==value)delete object.textRuns;object.label = value;reflowText(object);fitTransparentAncestors(doc,object.id)}
       }
-      else object.title = value
+      else {object.title = value;const heading=doc.nodes.find(n=>n.parentId===object.id&&n.titleBlock);if(heading){heading.label=value;reflowText(heading)}}
     })
   }
   function textObjects() {
@@ -269,7 +320,7 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
     if (!style.success) { notice.value = '文字格式无效，字号范围为 1–256'; return false }
     const ids = new Set(textObjects().map(o => o.id))
     return update(doc => {
-      for (const object of [...doc.nodes, ...doc.containers].filter(o => ids.has(o.id))) {
+      for (const object of [...doc.nodes, ...doc.containers].filter(o => ids.has(o.id)&&!isLocked(doc,o.id))) {
         if (textTarget.value === 'description' && 'kind' in object){const current=canvasNodeTextStyle(object,true,resolveStyle(doc,object.parentId));object.descriptionStyle = { ...object.descriptionStyle,size:current.size, ...style.data };if(patch.bold!==undefined)delete object.descriptionStyle.weight}
         else {const current='kind'in object?canvasNodeTextStyle(object,false,resolveStyle(doc,object.parentId)):canvasContainerTextStyle(object,resolveStyle(doc,object.id));object.textStyle = { ...object.textStyle,size:current.size, ...style.data };if(patch.bold!==undefined)delete object.textStyle.weight;if('kind' in object){reflowText(object);fitTransparentAncestors(doc,object.id)}}
       }
@@ -277,7 +328,11 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
   }
   function paintSelection(field: 'fill' | 'stroke', color: string) {
     const ids = new Set(textObjects().map(o => o.id))
-    return update(doc => { for (const node of doc.nodes.filter(n => ids.has(n.id))) {node.visual = { ...node.visual, [field]: color };delete node.visual[field==='fill'?'fillGradient':'strokeGradient']} })
+    return update(doc => { for (const node of allObjects(doc).filter(n => ids.has(n.id)&&!isLocked(doc,n.id))) {node.visual = { ...node.visual, [field]: color };delete node.visual[field==='fill'?'fillGradient':'strokeGradient']} })
+  }
+  function addContainer(){
+    const id=`group-${crypto.randomUUID()}`,area=figure.value.canvas,width=Math.min(320,area.width),height=Math.min(220,area.height)
+    if(update(doc=>doc.containers.push({id,parentId:'stage',title:'新容器',role:'group',titleDetached:true,x:(area.width-width)/2,y:(area.height-height)/2,width,height})))selectedId.value=id
   }
   function addIcon(id: string) { const icon = iconById.get(id); if (icon) addNode('icon', icon.name, { iconId: id }) }
   function applyPalette(id: string) { if (paletteById.has(id)) update(doc => { doc.style.paletteId = id;recolorChartSeries(doc,id) }) }
@@ -301,7 +356,7 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
       Object.assign(node,{width:rect.width,height:rect.height})
     })
   }
-  function expandSelectedStructure(id=selectedId.value) {
+  function expandSelectedStructure(id=selectedId.value) {if(!writable.value)return false;
     try {
       const before=clone(figure.value),result=expandStructure(figure.value,id)
       figure.value=editableFigure(result.document);commit(before);selectedId.value=result.containerId;structureExpandId.value=null
@@ -310,12 +365,12 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
       return true
     } catch(error) {notice.value=error instanceof Error&&!('issues' in error)?error.message:'转换未通过图元与容器校验，当前工程未改变';return false}
   }
-  function dragEdgePoint(id:string,index:number,point:{x:number;y:number}){moveEdgeWaypoint(figure.value,id,index,point)}
+  function dragEdgePoint(id:string,index:number,point:{x:number;y:number}){if(!writable.value)return;moveEdgeWaypoint(figure.value,id,index,point)}
   function setEdgePoint(id:string,index:number,point:{x:number;y:number}){return update(doc=>moveEdgeWaypoint(doc,id,index,point))}
   function removeEdgePoint(id:string,index:number){if(update(doc=>removeEdgeWaypoint(doc,id,index)))selectedEdgePoint.value=null}
-  function dragPathPoint(id:string,index:number,point:PathPoint) {movePathPoint(figure.value,id,index,point)}
+  function dragPathPoint(id:string,index:number,point:PathPoint) {if(!writable.value)return;movePathPoint(figure.value,id,index,point)}
   function setPathPoint(index:number,point:PathPoint) {return update(doc=>movePathPoint(doc,selectedId.value,index,point))}
-  function dragPathControl(id:string,index:number,key:'c1'|'c2',point:PathPoint){movePathControl(figure.value,id,index,key,point)}
+  function dragPathControl(id:string,index:number,key:'c1'|'c2',point:PathPoint){if(!writable.value)return;movePathControl(figure.value,id,index,key,point)}
   function setPathControl(index:number,key:'c1'|'c2',point:PathPoint){return update(doc=>movePathControl(doc,selectedId.value,index,key,point))}
   function changePathSegment(index:number,type:'line'|'quadratic'|'cubic'){return update(doc=>setPathSegment(doc,selectedId.value,index,type))}
   function addPathBend() {
@@ -338,32 +393,36 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
   function detachPath() {
     return update(doc=>{const node=doc.nodes.find(n=>n.id===selectedId.value);if(node?.path){const points=pathPoints(doc,node);delete node.path.start;delete node.path.end;setPathPoints(node,points)}})
   }
-  function move(id: string, dx: number, dy: number) { moveObjects(figure.value, [id], dx, dy) }
-  function moveSelection(dx: number, dy: number) { moveObjects(figure.value, selectedIds.value, dx, dy) }
-  function beginDrag() { dragBefore = clone(figure.value) }
-  function endDrag() {
+  function move(id: string, dx: number, dy: number) {if(!writable.value)return; moveObjects(figure.value, [id], dx, dy) }
+  function moveSelection(dx: number, dy: number) {if(!writable.value)return; moveObjects(figure.value, selectedIds.value, dx, dy) }
+  function beginDrag() {if(!writable.value||dragBefore)return; dragBefore = clone(figure.value);dragSelectionBefore=[...selectedIds.value];manipulating.value=true }
+  function endDrag(targetId?:string) {
+    if(dragBefore&&targetId)reparentObjects(figure.value,selectedIds.value,targetId)
     if (dragBefore) {
       try { parseDocument(figure.value); commit(dragBefore) }
-      catch { figure.value = dragBefore; notice.value = '已恢复到拖动前的有效位置' }
+      catch { figure.value = dragBefore;selectedIds.value=dragSelectionBefore; notice.value = '已恢复到拖动前的有效位置' }
     }
-    dragBefore = null
+    dragBefore = null;manipulating.value=false
   }
-  function cancelDrag() { if (dragBefore) figure.value = dragBefore; dragBefore = null }
+  function cancelDrag() { if (dragBefore) {figure.value = dragBefore;selectedIds.value=dragSelectionBefore} dragBefore = null;manipulating.value=false }
   function setPosition(axis: 'x' | 'y', value: number | null) {
     if (value === null || !Number.isFinite(value)) return
     const object = findObject(figure.value, selectedId.value)
     if (!object) return
-    beginDrag(); move(selectedId.value, axis === 'x' ? value - object.x : 0, axis === 'y' ? value - object.y : 0); endDrag()
+    const ongoing=!!dragBefore
+    if(!ongoing)beginDrag()
+    move(selectedId.value, axis === 'x' ? value - object.x : 0, axis === 'y' ? value - object.y : 0)
+    if(!ongoing)endDrag()
   }
   function setSize(axis: 'width' | 'height', value: number) {
     const object = findObject(figure.value, selectedId.value)
     if (!object || !Number.isFinite(value)) return
     update(doc => resizeObject(doc, object.id, axis === 'width' ? value : object.width, axis === 'height' ? value : object.height))
   }
-  function resize(width: number, height: number, aspect?:Pick<Rect,'width'|'height'>) { resizeObject(figure.value, selectedId.value, width, height,aspect) }
+  function resize(width: number, height: number, aspect?:Pick<Rect,'width'|'height'>) {if(!writable.value)return; resizeObject(figure.value, selectedId.value, width, height,aspect) }
   function alignSelection(mode: AlignMode) { update(doc => alignObjects(doc, selectedIds.value, mode)) }
   function arrangeSelection(direction: 'row' | 'column') { update(doc => arrangeObjects(doc, selectedIds.value, direction)) }
-  function applyLayout(containerId: string, options: LayoutOptions): boolean {
+  function applyLayout(containerId: string, options: LayoutOptions): boolean {if(!writable.value)return false;
     try {
       const result = layoutContainer(figure.value, containerId, options), before = clone(figure.value)
       figure.value = editableFigure(result.document); commit(before); selectedId.value = containerId
@@ -372,7 +431,7 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
       return true
     } catch (e) { notice.value = e instanceof Error ? e.message : '布局未能完成'; return false }
   }
-  function applyScale(id:string,factor:number,anchor:ScaleAnchor) {
+  function applyScale(id:string,factor:number,anchor:ScaleAnchor) {if(!writable.value)return false;
     try {
       const result=scaleSubtree(figure.value,id,factor,anchor),before=clone(figure.value)
       figure.value=editableFigure(result.document);commit(before);selectedId.value=id
@@ -380,7 +439,7 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
       return true
     }catch(error){notice.value=error instanceof Error?error.message:'缩放未能完成';return false}
   }
-  function applyPanels(parentId:string,items:PanelItem[],options:PanelOptions) {
+  function applyPanels(parentId:string,items:PanelItem[],options:PanelOptions) {if(!writable.value)return false;
     try {
       const result=layoutPanels(figure.value,parentId,items,options),before=clone(figure.value)
       figure.value=editableFigure(result.document);commit(before);selectedIds.value=result.panelIds
@@ -393,7 +452,7 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
     if(update(doc=>{addComponentPort(doc,ownerId,direction,id)})){selectedId.value=id;notice.value='已添加接口；可拖动圆点沿边调整位置'}
   }
   function setNamedPort(id:string,patch:Partial<ComponentPort>&{label?:string}) {return update(doc=>updateComponentPort(doc,id,patch))}
-  function dragNamedPort(id:string,position:number) {updateComponentPort(figure.value,id,{position:Math.max(0,Math.min(1,position))})}
+  function dragNamedPort(id:string,position:number) {if(!writable.value)return;updateComponentPort(figure.value,id,{position:Math.max(0,Math.min(1,position))})}
   function removeNamedPort(id:string) {const parent=figure.value.nodes.find(n=>n.id===id)?.parentId;if(update(doc=>removeComponentPort(doc,id)))selectedId.value=parent??'stage'}
   function groupSelection() {
     const id = `group-${crypto.randomUUID()}`
@@ -405,7 +464,9 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
   }
   function removeSelected() {
     if (!selectedIds.value.length) return
-    if (selectedIds.value.includes('stage')) {
+    const deletable=selectedIds.value.filter(id=>!subtreeLocked(figure.value,id))
+    if(!deletable.length)return
+    if (deletable.includes('stage')) {
       if(update(doc=>{
         // A document keeps one structural root; the authored container and its
         // entire subtree are replaced with a transparent workspace-sized root.
@@ -418,50 +479,81 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
       }
       return
     }
-    const ids = new Set(selectedIds.value)
-    for (const id of selectedIds.value) descendants(figure.value, id).forEach(o => ids.add(o.id))
-    for(const node of figure.value.nodes) if(node.path&&[node.path.start,node.path.end].some(b=>b&&ids.has(b.nodeId))) ids.add(node.id)
+    const ids = new Set(deletable)
+    for (const id of deletable) descendants(figure.value, id).forEach(o => ids.add(o.id))
+    for(const node of figure.value.nodes) if(node.path&&[node.path.start,node.path.end].some(b=>b&&ids.has(b.nodeId))&&!isLocked(figure.value,node.id)) ids.add(node.id)
     update(doc => {
+      for(const n of doc.nodes)if(n.path)for(const key of ['start','end'] as const)if(n.path[key]&&ids.has(n.path[key]!.nodeId))delete n.path[key]
       doc.nodes = doc.nodes.filter(n => !ids.has(n.id)); doc.containers = doc.containers.filter(c => !ids.has(c.id))
       doc.edges = doc.edges.filter(e => !ids.has(e.id) && !ids.has(e.source) && !ids.has(e.target))
     })
     selectedId.value = 'stage'
   }
-  function undo() {
+  function undo() {if(!writable.value)return;
     const previous = past.value.at(-1)
     if (!previous) return
     future.value.push(clone(figure.value)); figure.value = previous; past.value = past.value.slice(0, -1); selectedId.value = 'stage'
   }
-  function redo() {
+  function redo() {if(!writable.value)return;
     const next = future.value.at(-1)
     if (!next) return
     past.value.push(clone(figure.value)); figure.value = next; future.value = future.value.slice(0, -1); selectedId.value = 'stage'
   }
-  let saving=false
+  let saving:Promise<boolean>|null=null
   function save(): boolean|Promise<boolean> {
+    if(!writable.value)return false
+    clearTimeout(autosave)
     if(storage){try{saved.value=storage.save(figure.value);storageError.value='';return saved.value}catch{saved.value=false;storageError.value='保存失败';return false}}
-    return persistProject()
+    if(syncState.value==='conflict')return false
+    if(saving)return saving
+    saving=persistProject().finally(()=>{saving=null;if(!saved.value&&syncState.value==='dirty')scheduleSave()})
+    return saving
   }
   async function persistProject() {
-    if(saving)return false
-    saving=true
+    syncState.value='saving'
     try {
       const project=activeProject.value;if(!project)throw new Error('请从管理台打开项目')
       const snapshot=JSON.stringify(figure.value)
-      const next=await productAPI<ProductProject>(projectURL(),{method:'PUT',body:JSON.stringify({name:figure.value.title||project.name,revision:project.revision,payload:{figure:JSON.parse(snapshot)},archived:false})})
-      activeProject.value=next;saved.value=JSON.stringify(figure.value)===snapshot;storageError.value='';notice.value='工程已保存到云端';return true
-    } catch(error){saved.value=false;storageError.value=error instanceof Error?error.message:'保存失败';notice.value=storageError.value;return false}
-    finally{saving=false}
+      const next=await productAPI<ProductProject>(projectURL(),mutation('PUT',{name:figure.value.title||project.name,revision:project.revision,payload:{figure:JSON.parse(snapshot)},archived:false}))
+      activeProject.value=next;saved.value=JSON.stringify(figure.value)===snapshot;syncState.value=saved.value?'synced':'dirty';storageError.value='';return true
+    } catch(error){saved.value=false;syncState.value=error instanceof ProductAPIError&&error.status===409?'conflict':'error';storageError.value=error instanceof Error?error.message:'保存失败';return false}
   }
-  function importProject(text: string) {
+  async function reloadCloud(discard=false){
+    if(saving)await saving
+    try{
+      const latest=await productAPI<ProductProject>(projectURL())
+      activeAccess.value=latest
+      if(!discard&&latest.revision<=(activeProject.value?.revision??-1)){if(latest.revision===activeProject.value?.revision)activeProject.value=latest;return}
+      if(!discard&&!saved.value){syncState.value='conflict';storageError.value='协作者更新了云端版本。你的草稿已保留，请选择恢复方式。';return}
+      clearTimeout(autosave);hydrating=true
+      figure.value=latest.payload.figure?editableFigure(latest.payload.figure):editableFigure({...createBlank(),title:latest.name})
+      hydrating=false;activeProject.value=latest;past.value=[];future.value=[];saved.value=true;syncState.value='synced';storageError.value=''
+    }catch(e){hydrating=false;storageError.value=(e as Error).message;if(syncState.value!=='conflict')syncState.value='error'}
+  }
+  async function checkpointDraft(label='当前草稿'){
+    await productAPI(projectURL('/checkpoints'),mutation('POST',{label,snapshot:{figure:clone(figure.value)}}))
+    notice.value='草稿已保存为云端快照'
+  }
+  async function resolveConflict(mode:'reload'|'checkpoint'|'force'){
+    try{
+      if(mode==='reload'){await reloadCloud(true);return}
+      await checkpointDraft('冲突恢复前草稿')
+      if(mode==='checkpoint'){await reloadCloud(true);return}
+      const latest=await productAPI<ProductProject>(projectURL())
+      // Preserve the competing cloud version as well; another writer still gets a 409.
+      await productAPI(projectURL('/checkpoints'),mutation('POST',{label:'强制同步前云端版本',snapshot:latest.payload}))
+      activeProject.value=latest;syncState.value='dirty';await save()
+    }catch(e){storageError.value=(e as Error).message;syncState.value='conflict'}
+  }
+  function importProject(text: string) {if(!writable.value)return;
     if (new TextEncoder().encode(text).length > maxProjectBytes) throw new Error('工程文件过大，限制为 8 MB')
     const imported = editableFigure(JSON.parse(text)), before = clone(figure.value)
     figure.value = imported; imageDraftPlan.value=null; commit(before); selectedId.value = 'stage'; notice.value = '已导入工程'
   }
-  function newProject(kind: 'blank' | 'example' = 'example') { const before = clone(figure.value); figure.value = editableFigure(kind === 'blank' ? createBlank() : createExample());imageDraftPlan.value=null; commit(before); selectedId.value = 'stage' }
-  function toggleConnect() { connectMode.value = !connectMode.value; connectionSource.value = null }
-  function openAssistant() {
-    if (activePanel.value !== 'assistant') previousMaterialPanel = activePanel.value
+  function newProject(kind: 'blank' | 'example' = 'example') {if(!writable.value)return; const before = clone(figure.value); figure.value = editableFigure(kind === 'blank' ? createBlank() : createExample());imageDraftPlan.value=null; commit(before); selectedId.value = 'stage' }
+  function toggleConnect() {if(!writable.value)return; connectMode.value = !connectMode.value; connectionSource.value = null }
+  function openAssistant() {if(!writable.value)return;
+    if (activePanel.value !== 'assistant'&&activePanel.value!=='collaboration') previousMaterialPanel = activePanel.value
     activePanel.value = 'assistant'
   }
   function closeAssistant() { activePanel.value = previousMaterialPanel }
@@ -502,9 +594,9 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
     notice.value = '已关联原图区域，存为组件时会保留来源'; return true
   }
   function clearEvidence() { update(doc => { const object = findObject(doc, selectedId.value); if (object) delete object.evidence }) }
-  return { selectedEdgePoint,dragEdgePoint,setEdgePoint,removeEdgePoint,figure, root, currentContainer, activeStyle, selectedId, selectedIds, selectedNode, selectedEdge, selectedContainer, selectedObjects, canGroup, activePanel, library,repository,styleLibrary,styleDialog,assistantStyle,applySavedStyle,useSavedStyle, libraryTab, assetDialog,recipeDialogId,applyRecipePreview,componentCapture,openComponentCapture, chartDialog,chartDataImportOpen,assistantDataset,layoutDialogOpen, vectorImportOpen, routes, blockedRoutes,
+  return { handTool,selectTool,leftPanelOpen,rightPanelOpen,commandOpen,manipulating,clipboard,styleClipboard,copySelection,pasteSelection,duplicateSelection,copyStyle,pasteStyle,reorderSelection,setRotation,toggleLocked,toggleVisible,updateEdgeLabel,setEdgeRouting,editEdgeLabel,edgeLabelFocus,connectObjects,quickAdd,matchSize,snapToGrid,spacePan,fitTarget,fitSelection,deleteSelection:removeSelected,writable,syncState,reloadCloud,checkpointDraft,resolveConflict,dispose,selectedEdgePoint,dragEdgePoint,setEdgePoint,removeEdgePoint,figure, root, currentContainer, activeStyle, selectedId, selectedIds, selectedNode, selectedEdge, selectedContainer, selectedObjects, canGroup, activePanel, library,repository,styleLibrary,styleDialog,assistantStyle,applySavedStyle,useSavedStyle, libraryTab, assetDialog,recipeDialogId,applyRecipePreview,componentCapture,openComponentCapture, chartDialog,chartDataImportOpen,assistantDataset,layoutDialogOpen, vectorImportOpen, routes, blockedRoutes,
     connectMode, connectionSource, zoom, viewReset,textCheckOpen,arrowDrawMode,arrowEditId,arrowPointCount,arrowFinishRequest,setZoom,fitCanvas,nudgeSelection,showGrid, saved, storageError, notice, past, future, nodeCount, select, selectAll, selectRegion,
-    addNode, insertComponent,libraryDrag,dropLibraryItem,setCanvasSize, setStyle,applyTheme, setAccent, inheritAppearance, setLabel, update, move, moveSelection, beginDrag, endDrag, cancelDrag, setPosition, setSize, resize, alignSelection,
+    addNode,addContainer, insertComponent,libraryDrag,dropLibraryItem,setCanvasSize, setStyle,applyTheme, setAccent, inheritAppearance, setLabel, update, move, moveSelection, beginDrag, endDrag, cancelDrag, setPosition, setSize, resize, alignSelection,
     arrangeSelection, applyLayout, materialEdit,calloutOpen,panelLayoutOpen,detailInsetOpen, applyPanels, publicationOpen, setPublication, scaleDialogId, applyScale, groupSelection, ungroupSelection, removeSelected, undo, redo, save, importProject, newProject, toggleConnect,
     referenceId, referenceMode, referenceOpacity, evidenceRegion, activeReference, addReference,addDraftReference, editReference, fitActiveReference, removeReference, bindEvidence, clearEvidence,
     openAssistant, closeAssistant, assistantSeed, assistantReferenceId, assistantTask, requestReconstruction, imageDraftPlan, requestImageDraft, textTarget, textEdit, beginTextEdit, finishTextEdit, formatText, paintSelection, addIcon, applyPalette, useMaterialPrompt, setNodeStructure, fitStructure,

@@ -1,3 +1,5 @@
+import {cloudLibrary} from './useCloudLibrary'
+import {activeUser} from '../product/context'
 import {privateCache} from '../core/privateCache'
 import { ref } from 'vue'
 import { z } from 'zod'
@@ -17,17 +19,19 @@ export function createComponentLibrary() {
       if (stored.length > 4_000_000) throw new Error('组件库过大')
       assets.value = librarySchema.parse(JSON.parse(stored)).assets
     }
-  } catch { error.value = '本地组件库读取失败，原存储尚未覆盖；仍可导入组件文件。' }
+  } catch { error.value = '组件缓存读取失败，正在尝试云端恢复。' }
+  const cloud=cloudLibrary('components',assets,error,value=>librarySchema.parse(value).assets,next=>cache.write(JSON.stringify({version:1,assets:next})))
   function persist(next: ComponentAsset[]) {
+    cloud.assertReady()
     const library = librarySchema.parse({ version: 1, assets: next }), text = JSON.stringify(library)
-    if (text.length > 4_000_000) throw new Error('本地组件库已满，请先导出并移除部分组件')
+    if (text.length > 4_000_000) throw new Error('组件库已满，请先导出并移除部分组件')
     try { cache.write(text) }
-    catch { throw new Error('组件保存失败，浏览器存储空间不足或不可用。请导出组件文件。') }
-    assets.value = library.assets; error.value = ''
+    catch { if(!activeUser.value)throw new Error('组件保存失败：缓存不可用，请重新登录') }
+    assets.value = library.assets; error.value = '';cloud.persist(library.assets)
   }
   function save(input: ComponentAsset) {
     const asset = parseAsset(input)
-    if (!assets.value.some(a => a.id === asset.id) && assets.value.length >= 50) throw new Error('当前浏览器最多保存 50 个组件')
+    if (!assets.value.some(a => a.id === asset.id) && assets.value.length >= 50) throw new Error('组件库最多保存 50 个组件')
     persist([...assets.value.filter(a => a.id !== asset.id), asset])
     return asset
   }
@@ -53,5 +57,5 @@ export function createComponentLibrary() {
     persist(assets.value.filter(a => a.id !== id)); deleted.value = clone(asset)
   }
   function restore() { if (deleted.value) { save(deleted.value); deleted.value = null } }
-  return { assets, error, deleted, save, importFile, remove, restore }
+  return { cloudReady:cloud.ready,reloadCloud:cloud.reload,assets, error, deleted, save, importFile, remove, restore }
 }

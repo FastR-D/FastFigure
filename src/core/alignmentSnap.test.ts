@@ -16,6 +16,6 @@ describe('drag alignment',()=>{
   })
   it('keeps managed chart points on their exact drag coordinates',()=>{
     const doc=figure();doc.nodes[0]!.chart={role:'series',series:0,channels:['fill']}
-    expect(snapSelection(doc,['moving'],{x:198,y:203,width:100,height:60},5)).toEqual({x:198,y:203,guides:[]})
+    expect(snapSelection(doc,['moving'],{x:198,y:203,width:100,height:60},5)).toEqual({x:198,y:203,guides:[],spacingGuides:[]})
   })
 })

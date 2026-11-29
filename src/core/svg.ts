@@ -1,3 +1,5 @@
+import {exportSelection,type ExportOptions} from './exportOptions.ts'
+import {isVisible} from './geometry.ts'
 import {paperThemeDefaults} from './paperThemeTokens.ts'
 import {richTextElements} from './richText.ts'
 import {measureTextEvidence} from './textGeometry.ts'
@@ -13,7 +15,7 @@ import { figurePaint, foreground,pathFill } from './paint.ts'
 import { nodeTextStyle, textAttributes,layoutWrappedText,wrappedTextAttributes } from './typography.ts'
 import { ancestors, commonContainer, resolveStyle } from './geometry.ts'
 import { rootContainer, type FigureDocument, type FigureNode, type FigureContainer } from './model.ts'
-import { routeEdge, routeFigure, routePath, type FigureRoutes } from './routing.ts'
+import { routeEdge, routePoint, routeFigure, routePath, type FigureRoutes } from './routing.ts'
 import { nodeStructure } from './structures.ts'
 import { structureParts, structuredNodeLayout, type StructurePart } from './structureVisual.ts'
 import { basisContainer, basisNode } from './scaling.ts'
@@ -149,6 +151,19 @@ export function nodeVisual(node: FigureNode, doc: FigureDocument): SvgElement[] 
   if (!borderless) {
     const shapeStart=result.length
     if (['neuron','operator','ellipse'].includes(node.kind)) result.push(el('ellipse', { cx:x+w/2, cy:y+h/2, rx:w/2, ry:h/2, fill, stroke, 'stroke-width':node.visual?.strokeWidth??1.3 }))
+    else if (['cylinder','hexagon','parallelogram','triangle','callout','document'].includes(node.kind)) {
+      const a=w*.18,b=h*.16
+      const paths:Record<string,string>={
+        cylinder:`M${x} ${y+b} C${x} ${y-b/3} ${x+w} ${y-b/3} ${x+w} ${y+b} V${y+h-b} C${x+w} ${y+h+b/3} ${x} ${y+h+b/3} ${x} ${y+h-b}Z`,
+        hexagon:`M${x+a} ${y}H${x+w-a}L${x+w} ${y+h/2}L${x+w-a} ${y+h}H${x+a}L${x} ${y+h/2}Z`,
+        parallelogram:`M${x+a} ${y}H${x+w}L${x+w-a} ${y+h}H${x}Z`,
+        triangle:`M${x+w/2} ${y}L${x+w} ${y+h}H${x}Z`,
+        callout:`M${x} ${y}H${x+w}V${y+h-b}H${x+w*.42}L${x+w*.22} ${y+h}V${y+h-b}H${x}Z`,
+        document:`M${x} ${y}H${x+w}V${y+h-b}C${x+w*.65} ${y+h-b*3} ${x+w*.35} ${y+h+b} ${x} ${y+h-b}Z`,
+      }
+      result.push(el('path',{d:paths[node.kind]!,fill,stroke,'stroke-width':node.visual?.strokeWidth??1.3,'stroke-linejoin':node.visual?.radius?'round':node.visual?.lineJoin??'round','data-shape':node.kind}))
+      if(node.kind==='cylinder')result.push(el('path',{d:`M${x} ${y+b} C${x} ${y+b*2.3} ${x+w} ${y+b*2.3} ${x+w} ${y+b}`,fill:'none',stroke,'stroke-width':node.visual?.strokeWidth??1.3}))
+    }
     else if (node.kind === 'diamond') result.push(el('path', { d:`M${x+w/2} ${y} L${x+w} ${y+h/2} L${x+w/2} ${y+h} L${x} ${y+h/2}Z`, fill, stroke, 'stroke-width':node.visual?.strokeWidth??1.3 }))
     else if (node.kind === 'volume') {
       result.push(el('path', { d:`M${x} ${y+12} L${x+14} ${y} H${x+w} V${y+h-12} L${x+w-14} ${y+h} H${x}Z`, fill, stroke, 'stroke-width':node.visual?.strokeWidth??1.3 }))
@@ -183,7 +198,7 @@ export function nodeVisual(node: FigureNode, doc: FigureDocument): SvgElement[] 
   const hasIcon = !!node.iconId && iconById.has(node.iconId)
   const padding=node.visual?.padding??(node.kind==='text'&&!hasIcon?2:12)
   const centeredSymbol=/^[+×÷⊕⊙⊗−=∑∏]$/.test(node.label)&&!node.description&&!hasIcon&&(node.textStyle?.align??'center')==='center'
-  const textRatio=['ellipse','operator','neuron'].includes(node.kind)&&!centeredSymbol?Math.SQRT1_2:node.kind==='diamond'?.5:1
+  const textRatio=['ellipse','operator','neuron'].includes(node.kind)&&!centeredSymbol?Math.SQRT1_2:node.kind==='diamond'||node.kind==='triangle'?.5:['hexagon','parallelogram','callout','document','cylinder'].includes(node.kind)?.7:1
   const insetX=Math.max(padding,w*(1-textRatio)/2),insetY=Math.max(Math.min(8,padding),h*(1-textRatio)/2)
   const bodyLeft=textRatio<1?x+insetX:x+12,bodyWidth=textRatio<1?w-insetX*2:w-24,bodyBottom=textRatio<1?y+h-insetY:y+h
   let top = y + insetY, left = x + insetX, textWidth = w - insetX*2, textHeight = h - insetY*2
@@ -258,7 +273,7 @@ function containerVisual(c: FigureContainer, doc: FigureDocument): SvgElement {
     result.push(el('path', { d: `M${c.x + 20} ${c.y} H${c.x} V${c.y + c.height} H${c.x + 20} M${c.x + c.width - 20} ${c.y} H${c.x + c.width} V${c.y + c.height} H${c.x + c.width - 20}`, fill: 'none', stroke, 'stroke-width': strokeWidth }))
   } else {
     if(surface==='hatch')result.push(roughRect(c.x,c.y,c.width,c.height,doc,c.id,fill,{stroke:'none',hatch:true,roughness:0}))
-    result.push(el('rect', { x: c.x, y: c.y, width: c.width, height: c.height,rx:c.visual?.radius??(preset === 'soft' || preset === 'header' ? 12 : 3), fill:surface==='hatch'?'none':fill,stroke, 'stroke-width':strokeWidth, ...(preset === 'dashed' ? { 'stroke-dasharray': '8 6' } : {}) }))
+    result.push(el('rect', { x: c.x, y: c.y, width: c.width, height: c.height,rx:c.visual?.radius??(preset === 'soft' || preset === 'header' ? 12 : 3), fill:surface==='hatch'?'none':fill,stroke, 'stroke-width':strokeWidth, ...(c.visual?.dash?.length?{'stroke-dasharray':c.visual.dash.join(' ')}:preset === 'dashed' ? { 'stroke-dasharray': '8 6' } : {}) }))
   }
   if(c.titleDetached)return el('g',{'data-container-id':c.id,'data-container-surface':surface,opacity:c.visual?.opacity??1},result)
   if (preset === 'header') {
@@ -277,19 +292,22 @@ function containerVisual(c: FigureContainer, doc: FigureDocument): SvgElement {
   result.push(text(titleX,c.y+29,titleLabel,{...textAttributes(titleStyle,true,doc.style.fontFamily),'text-anchor':titleAlign==='center'?'middle':titleAlign==='right'?'end':'start','data-edit-field':'label',...wrappedTextAttributes(titleLayout,'label',titleAvailable,38,titleSize)}))
   return el('g', { 'data-container-id': c.id,'data-container-surface':surface,opacity:c.visual?.opacity??1 }, result)
 }
-export function createScene(doc: FigureDocument, showDocumentTitle = true, routes: FigureRoutes = routeFigure(doc)): SvgElement[] {
+export function createScene(doc: FigureDocument, showDocumentTitle = true, routes: FigureRoutes = routeFigure(doc),includedIds?:Set<string>): SvgElement[] {
   const markerId = (id:string) => `ff-arrow-${id}-${hash(JSON.stringify(resolveStyle(doc,id)))}`
   const result: SvgElement[] = [
     el('defs', {}, [...doc.containers.map(c=>[markerId(c.id),figurePaint(resolveStyle(doc,c.id)).ink]),['ff-arrow-blocked','#c54747']].map(([id, ink]) => el('marker', { id:id!, viewBox: '0 0 8 8', refX: 7.5, refY: 4, markerWidth: 6, markerHeight: 6, orient: 'auto' }, [el('path', { d: 'M0 0 L8 4 L0 8Z', fill: ink! })]))),
     ...(showDocumentTitle && rootContainer(doc).y >= 90&&!rootContainer(doc).dataChart&&doc.title!==rootContainer(doc).title ? [text(68, 68, doc.title, { 'font-size': 22, 'font-weight': 600 })] : []),
   ]
+  result[0]!.children!.push(el('filter',{id:'ff-drop-shadow',x:'-30%',y:'-30%',width:'160%',height:'180%','color-interpolation-filters':'sRGB'},[el('feDropShadow',{dx:0,dy:2,stdDeviation:2,'flood-color':'#14243a','flood-opacity':.22})]))
+  const effects=(o:FigureNode|FigureContainer):SvgElement['attrs']=>({...((o.rotation??0)!==0?{transform:`rotate(${o.rotation} ${o.x+o.width/2} ${o.y+o.height/2})`}:{}),...(o.visual?.shadow?{filter:'url(#ff-drop-shadow)'}:{})})
   const colorbarVisibility=sharedColorbarVisibility(doc),legendVisibility=sharedLegendVisibility(doc)
   const containers = [...doc.containers].sort((a, b) => ancestors(doc, a.id).length - ancestors(doc, b.id).length)
-  for (const c of containers){result.push(containerVisual(c, doc));const warning=legendVisibility.warnings.find(row=>row.containerId===c.id);if(warning)result.push(text(c.x+8,c.y+18,'共享图例已停用 · 已恢复各图图例',{'font-size':12,fill:'#b45309','data-shared-legend-warning':c.id}));if(colorbarVisibility.warnings.some(row=>row.containerId===c.id))result.push(text(c.x+8,c.y+18,'共享色标已停用 · 已恢复各图色标',{'font-size':12,fill:'#b45309','data-shared-colorbar-warning':c.id}))}
+  for (const c of containers){if(!isVisible(doc,c.id)||includedIds&&!includedIds.has(c.id))continue;result.push(el('g',effects(c),[containerVisual(c, doc)]));const warning=legendVisibility.warnings.find(row=>row.containerId===c.id);if(warning)result.push(text(c.x+8,c.y+18,'共享图例已停用 · 已恢复各图图例',{'font-size':12,fill:'#b45309','data-shared-legend-warning':c.id}));if(colorbarVisibility.warnings.some(row=>row.containerId===c.id))result.push(text(c.x+8,c.y+18,'共享色标已停用 · 已恢复各图色标',{'font-size':12,fill:'#b45309','data-shared-colorbar-warning':c.id}))}
   for (const edge of doc.edges) {
+    if(!isVisible(doc,edge.source)||!isVisible(doc,edge.target)||includedIds&&(!includedIds.has(edge.source)||!includedIds.has(edge.target)))continue
     const style = resolveStyle(doc, commonContainer(doc, edge.source, edge.target))
     const route = routes.get(edge.id)!, blocked = route.status === 'blocked'
-    const data=routePath(route,edge.routing==='manual'?0:6*(edge.metricScale??1)),edgeData=!blocked&&edge.routing!=='manual'&&style.preset==='sketch'?sketchedPath(data,{...doc,style},edge.id):data
+    const data=routePath(route,edge.routing==='manual'?0:6*(edge.metricScale??1)),edgeData=!blocked&&edge.routing!=='manual'&&edge.routing!=='curved'&&style.preset==='sketch'?sketchedPath(data,{...doc,style},edge.id):data
     const appearance=resolvedEdgeAppearance(doc,edge),stroke=blocked?'#c54747':appearance.stroke
     function arrowMarker(kind:'none'|'open'|'filled',start=false){
       if(kind==='none')return undefined
@@ -302,6 +320,9 @@ export function createScene(doc: FigureDocument, showDocumentTitle = true, route
     result.push(el('path', { 'data-edge-id': edge.id,'data-edge-routing':edge.routing??'orthogonal', 'data-routing-status': route.status, d: edgeData, fill: 'none', stroke,
       ...(blocked ? { 'stroke-dasharray': '5 4' } : appearance.dash.length?{'stroke-dasharray':appearance.dash.join(' ')}:{}), 'stroke-width': appearance.strokeWidth,...(marker?{'marker-end':`url(#${marker})`}:{}),...(startMarker?{'marker-start':`url(#${startMarker})`}:{}), 'stroke-linejoin': 'round' },
     blocked ? [el('title', {}, [route.reason!])] : []))
+    if(edge.label){const p=routePoint(route,edge.labelPosition??.5),width=measureTextEvidence(edge.label,{size:12,family:doc.style.fontFamily}).width+16
+      result.push(el('g',{'data-edge-label':edge.id},[el('rect',{x:p.x-width/2,y:p.y-12,width,height:24,rx:8,fill:'#ffffff',stroke:'#dce2ea','stroke-width':.8}),text(p.x,p.y+4,edge.label,{'text-anchor':'middle','font-size':12,fill:stroke})]))}
+
   }
   const renderedGroups=new Set<string>()
   function renderNodes(nodes:FigureNode[],active:string[]=[]):SvgElement[] {
@@ -309,11 +330,11 @@ export function createScene(doc: FigureDocument, showDocumentTitle = true, route
     for(const node of nodes) {
       const group=[...ancestors(doc,node.id)].reverse().find(id=>!active.includes(id)&&doc.containers.find(c=>c.id===id)?.opacity!==undefined)
       if(group){if(renderedGroups.has(group))continue;renderedGroups.add(group);const members=nodes.filter(n=>ancestors(doc,n.id).includes(group));output.push(el('g',{'data-composite-group':group,opacity:doc.containers.find(c=>c.id===group)!.opacity!},renderNodes(members,[...active,group])));continue}
-      if(node.kind!=='port')output.push(el('g',{'data-object-id':node.id,opacity:node.visual?.opacity??1},nodeVisual(node,{...doc,style:resolveStyle(doc,node.parentId)})))
+      if(node.kind!=='port')output.push(el('g',{'data-object-id':node.id,...effects(node),opacity:node.visual?.opacity??1},nodeVisual(node,{...doc,style:resolveStyle(doc,node.parentId)})))
     }
     return output
   }
-  result.push(...renderNodes(doc.nodes.filter(node=>!legendVisibility.hidden.has(node.id)&&!colorbarVisibility.hidden.has(node.id))))
+  result.push(...renderNodes(doc.nodes.filter(node=>(!includedIds||includedIds.has(node.id))&&isVisible(doc,node.id)&&!legendVisibility.hidden.has(node.id)&&!colorbarVisibility.hidden.has(node.id))))
   return result
 }
 export const escapeXml = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;')
@@ -321,15 +342,17 @@ function serialize(item: SvgElement | string): string {
   if (typeof item === 'string') return escapeXml(item)
   return `<${item.tag}${Object.entries(item.attrs ?? {}).map(([k, v]) => ` ${k}="${escapeXml(String(v))}"`).join('')}>${(item.children ?? []).map(serialize).join('')}</${item.tag}>`
 }
-export function exportSvg(doc: FigureDocument) {
+export function exportSvg(doc: FigureDocument,options:ExportOptions={}) {
+  const selection=exportSelection(doc,options)
+  if(selection.ids)return exportSceneSvg(doc,selection.frame,selection.frame.width,selection.frame.height,false,options)
   const frame=outputFrame(doc),publication=doc.publication,number=(value:number)=>Number(value.toFixed(6)),width=publication?`${number(publication.widthMm)}mm`:frame.width,height=publication?`${number(publication.widthMm*frame.height/frame.width)}mm`:frame.height
   return '<?xml version="1.0" encoding="UTF-8"?>\n' + serialize(el('svg', {
     xmlns: 'http://www.w3.org/2000/svg', width, height,
     viewBox: `${frame.x} ${frame.y} ${frame.width} ${frame.height}`, 'font-family': fontStack(doc.style.fontFamily),style:'font-synthesis:weight style',
-  }, [el('title', {}, [doc.title]), el('metadata', {}, [JSON.stringify({ ...doc, references: [] })]), el('rect', { width:doc.canvas.width, height:doc.canvas.height, fill: '#fff' }), ...createScene(doc,publication?.showTitle??!isPaperStyle(doc.style))]))
+  }, [el('title', {}, [doc.title]), el('metadata', {}, [JSON.stringify({ ...doc, references: [] })]), ...(!options.transparent?[el('rect', { width:doc.canvas.width, height:doc.canvas.height, fill: '#fff' })]:[]), ...createScene(doc,publication?.showTitle??!isPaperStyle(doc.style))]))
 }
 
 /** Same scene as the editor, without metadata or interaction overlays; document title is opt-in. */
-export function exportSceneSvg(doc:FigureDocument,viewport:{x:number;y:number;width:number;height:number},width:number,height:number,showTitle=false){
-  return serialize(el('svg',{xmlns:'http://www.w3.org/2000/svg',width,height,viewBox:`${viewport.x} ${viewport.y} ${viewport.width} ${viewport.height}`,'font-family':fontStack(doc.style.fontFamily),style:'font-synthesis:weight style'},createScene(doc,showTitle)))
+export function exportSceneSvg(doc:FigureDocument,viewport:{x:number;y:number;width:number;height:number},width:number,height:number,showTitle=false,options:ExportOptions={}){
+  return serialize(el('svg',{xmlns:'http://www.w3.org/2000/svg',width,height,viewBox:`${viewport.x} ${viewport.y} ${viewport.width} ${viewport.height}`,'font-family':fontStack(doc.style.fontFamily),style:'font-synthesis:weight style'},[...(!options.transparent?[el('rect',{...viewport,fill:'#fff'})]:[]),...createScene(doc,showTitle,undefined,exportSelection(doc,options).ids)]))
 }

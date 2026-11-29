@@ -315,7 +315,7 @@ describe('Harness response validation and figure review', () => {
     expect(()=>parseHarnessResponse('{"message":""}',doc)).toThrow('message：字符串不能为空')
     const blankGroup={message:'Transformer',patch:{base:figurePatchKey(doc),operations:[{op:'reset',title:'Transformer'},{op:'add-container',container:{id:'transformer',title:''}}]}}
     expect(()=>parseHarnessResponse(JSON.stringify(blankGroup),doc)).toThrow('patch.operations[1].container.title：字符串不能为空')
-    const outside = candidate(); outside.nodes[0]!.x = 0
+    const outside = candidate(); outside.nodes[0]!.x = outside.canvas.width + 1
     expect(() => parseHarnessResponse(JSON.stringify({ message: 'Outside', figure: outside }), doc)).toThrow('校验')
     const dangling = candidate(); dangling.edges[0]!.source = 'missing'
     expect(() => parseHarnessResponse(JSON.stringify({ message: 'Dangling', figure: dangling }), doc)).toThrow('校验')

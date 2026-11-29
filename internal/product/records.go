@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf16"
 )
 
 // Go enforces the storage boundary independently of browser validators. Browser code
@@ -53,6 +54,47 @@ func validFigurePayload(raw json.RawMessage) bool {
 			if !ok || len(id) == 0 || len(id) > 100 || ids[id] {
 				return false
 			}
+			// Optional diagram fields retain compatibility with older payloads.
+			if kind != "edges" {
+				if !optionalFigureNumber(row, "rotation", -360, 360) {
+					return false
+				}
+				for _, key := range []string{"locked", "visible"} {
+					if v, exists := row[key]; exists {
+						if _, ok := v.(bool); !ok {
+							return false
+						}
+					}
+				}
+				if visual, exists := row["visual"]; exists {
+					v, ok := visual.(map[string]any)
+					if !ok {
+						return false
+					}
+					if shadow, exists := v["shadow"]; exists {
+						if _, ok := shadow.(bool); !ok {
+							return false
+						}
+					}
+				}
+			} else {
+				if !optionalFigureNumber(row, "labelPosition", .1, .9) {
+					return false
+				}
+				if label, exists := row["label"]; exists {
+					text, ok := label.(string)
+					if !ok || len(utf16.Encode([]rune(text))) > 120 {
+						return false
+					}
+				}
+				if routing, exists := row["routing"]; exists {
+					switch routing {
+					case "orthogonal", "straight", "curved", "manual":
+					default:
+						return false
+					}
+				}
+			}
 			ids[id] = true
 			if kind == "containers" {
 				containers[id] = true
@@ -88,6 +130,15 @@ func validFigurePayload(raw json.RawMessage) bool {
 	}
 	return true
 }
+func optionalFigureNumber(row map[string]any, key string, min, max float64) bool {
+	value, exists := row[key]
+	if !exists {
+		return true
+	}
+	number, ok := value.(float64)
+	return ok && !math.IsNaN(number) && !math.IsInf(number, 0) && number >= min && number <= max
+}
+
 func (a *App) records(w http.ResponseWriter, r *http.Request, u User, p Project, path string) {
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	if len(parts) > 2 || parts[0] == "" {

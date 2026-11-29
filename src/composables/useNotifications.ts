@@ -12,7 +12,7 @@ export function createNotifications() {
     items.value = [...items.value, {
       id: ++sequence,
       title: '连接失败',
-      message: '请求未能完成，请检查网络或本地服务后重试。',
+      message: '请求未能完成，请检查网络或云端服务后重试。',
       detail,
     }].slice(-3)
   }

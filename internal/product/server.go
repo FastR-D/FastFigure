@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	fastcas "github.com/FastR-D/FastCAS/sdk/go"
@@ -35,6 +36,8 @@ type App struct {
 	Public, Listen, Static, Issuer, ClientID, Bootstrap string
 	seal                                                cipher.AEAD
 	harness                                             *url.URL
+	hub                                                 *CollabHub
+	hubOnce                                             sync.Once
 }
 type User struct {
 	ID      string `json:"id"`
@@ -45,12 +48,19 @@ type User struct {
 	Subject string `json:"subject"`
 }
 type Project struct {
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	Revision  int             `json:"revision"`
-	Payload   json.RawMessage `json:"payload,omitempty"`
-	UpdatedAt time.Time       `json:"updatedAt"`
-	Archived  bool            `json:"archived"`
+	ProjectAccess
+	OwnerID     string          `json:"ownerId"`
+	OwnerName   string          `json:"ownerName"`
+	TeamID      string          `json:"teamId"`
+	TeamName    string          `json:"teamName"`
+	Visibility  string          `json:"visibility"`
+	MemberCount int             `json:"memberCount"`
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Revision    int             `json:"revision"`
+	Payload     json.RawMessage `json:"payload,omitempty"`
+	UpdatedAt   time.Time       `json:"updatedAt"`
+	Archived    bool            `json:"archived"`
 }
 
 func env(k, fallback string) string {
@@ -277,6 +287,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, 403, "跨站请求被拒绝")
 		return
 	}
+	if strings.HasPrefix(path, "/api/shared/") {
+		a.shared(w, r, strings.TrimPrefix(path, "/api/shared/"))
+		return
+	}
 	u, token, err := a.authenticate(r)
 	if err != nil {
 		problem(w, 401, "请重新登录 FastCAS")
@@ -304,6 +318,18 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.admin(w, r, u)
 		return
 	}
+	if path == "/api/teams" || strings.HasPrefix(path, "/api/teams/") {
+		a.teams(w, r, u)
+		return
+	}
+	if strings.HasPrefix(path, "/api/invitations/") {
+		a.invitationAction(w, r, u)
+		return
+	}
+	if strings.HasPrefix(path, "/api/user/records/") {
+		a.userRecords(w, r, u)
+		return
+	}
 	if path == "/api/projects" {
 		a.projects(w, r, u)
 		return
@@ -321,18 +347,48 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			problem(w, 404, "项目不存在")
 			return
 		}
+		if a.enrich(r.Context(), u, &p) != nil {
+			problem(w, 503, "权限读取失败")
+			return
+		}
+		if len(parts) == 2 && parts[1] == "access" && r.Method == "GET" {
+			if p.Archived && !p.HasAccess {
+				problem(w, 404, "项目不存在")
+			} else {
+				respond(w, 200, p.ProjectAccess)
+			}
+			return
+		}
+		if len(parts) == 2 && (parts[1] == "access-requests" || strings.HasPrefix(parts[1], "access-requests/")) {
+			a.accessRequests(w, r, u, p, parts[1])
+			return
+		}
+		if !p.HasAccess {
+			problem(w, 404, "项目不存在")
+			return
+		}
 		if len(parts) == 1 {
 			a.projectRoute(w, r, u, p)
 			return
 		}
 		if strings.HasPrefix(parts[1], "harness/") {
+			if !p.CanUseHarness {
+				problem(w, 403, "没有 AI 操作权限")
+				return
+			}
 			a.harnessRoute(w, r, u, p, token, strings.TrimPrefix(parts[1], "harness/"))
 			return
 		}
 		if parts[1] == "records" || strings.HasPrefix(parts[1], "records/") {
+			if r.Method != "GET" && !p.CanWrite {
+				problem(w, 403, "项目为只读")
+				return
+			}
 			a.records(w, r, u, p, strings.TrimPrefix(parts[1], "records"))
 			return
 		}
+		a.collaboration(w, r, u, p, parts[1])
+		return
 	}
 	problem(w, 404, "接口不存在")
 }
@@ -414,98 +470,6 @@ func (a *App) static(w http.ResponseWriter, r *http.Request) {
 		path = filepath.Join(a.Static, "index.html")
 	}
 	http.ServeFile(w, r, path)
-}
-func (a *App) project(ctx context.Context, id, owner string) (Project, error) {
-	var p Project
-	err := a.DB.QueryRowContext(ctx, "SELECT id,name,revision,payload,updated_at,archived FROM product_projects WHERE id=$1 AND owner_id=$2", id, owner).Scan(&p.ID, &p.Name, &p.Revision, &p.Payload, &p.UpdatedAt, &p.Archived)
-	return p, err
-}
-func (a *App) projects(w http.ResponseWriter, r *http.Request, u User) {
-	if r.Method == "GET" {
-		rows, err := a.DB.QueryContext(r.Context(), "SELECT id,name,revision,updated_at,archived FROM product_projects WHERE owner_id=$1 ORDER BY updated_at DESC LIMIT 500", u.ID)
-		if err != nil {
-			problem(w, 503, "无法读取项目")
-			return
-		}
-		defer rows.Close()
-		items := []Project{}
-		for rows.Next() {
-			var p Project
-			if rows.Scan(&p.ID, &p.Name, &p.Revision, &p.UpdatedAt, &p.Archived) != nil {
-				problem(w, 503, "无法读取项目")
-				return
-			}
-			items = append(items, p)
-		}
-		respond(w, 200, items)
-		return
-	}
-	if r.Method == "POST" {
-		var in struct {
-			Name string `json:"name"`
-		}
-		if !body(w, r, &in) {
-			return
-		}
-		in.Name = strings.TrimSpace(in.Name)
-		if in.Name == "" || len(in.Name) > 200 {
-			problem(w, 400, "项目名称必须为 1–200 字节")
-			return
-		}
-		id := randomID()
-		_, err := a.DB.ExecContext(r.Context(), "INSERT INTO product_projects(id,owner_id,name) SELECT $1,$2,$3 WHERE (SELECT count(*) FROM product_projects WHERE owner_id=$2)<500", id, u.ID, in.Name)
-		if err != nil {
-			problem(w, 503, "创建失败")
-			return
-		}
-		p, err := a.project(r.Context(), id, u.ID)
-		if err != nil {
-			problem(w, 409, "项目数量已达上限")
-			return
-		}
-		respond(w, 201, p)
-		return
-	}
-	problem(w, 405, "method not allowed")
-}
-func (a *App) projectRoute(w http.ResponseWriter, r *http.Request, u User, p Project) {
-	if r.Method == "GET" {
-		respond(w, 200, p)
-		return
-	}
-	if r.Method == "PUT" {
-		var in struct {
-			Name     string          `json:"name"`
-			Revision int             `json:"revision"`
-			Payload  json.RawMessage `json:"payload"`
-			Archived bool            `json:"archived"`
-		}
-		if !body(w, r, &in) {
-			return
-		}
-		if strings.TrimSpace(in.Name) == "" || len(in.Name) > 200 || !validFigurePayload(in.Payload) {
-			problem(w, 400, "项目内容无效")
-			return
-		}
-		result, err := a.DB.ExecContext(r.Context(), "UPDATE product_projects SET name=$1,payload=$2,archived=$3,revision=revision+1,updated_at=now() WHERE id=$4 AND owner_id=$5 AND revision=$6", in.Name, in.Payload, in.Archived, p.ID, u.ID, in.Revision)
-		if err != nil {
-			problem(w, 503, "保存失败")
-			return
-		}
-		count, _ := result.RowsAffected()
-		if count == 0 {
-			problem(w, 409, "项目已在其他页面更新，请重新载入后保存")
-			return
-		}
-		next, err := a.project(r.Context(), p.ID, u.ID)
-		if err != nil {
-			problem(w, 503, "读取保存结果失败")
-			return
-		}
-		respond(w, 200, next)
-		return
-	}
-	problem(w, 405, "method not allowed")
 }
 func (a *App) admin(w http.ResponseWriter, r *http.Request, u User) {
 	path := r.URL.Path

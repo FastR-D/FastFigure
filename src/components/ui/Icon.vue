@@ -2,6 +2,15 @@
 import { Svg, SvgPath } from '@fastrd/ui-vue'
 defineProps<{ name: string }>()
 const paths: Record<string, string> = {
+  hand:'M8 12V5a2 2 0 0 1 4 0v6-8a2 2 0 0 1 4 0v8-5a2 2 0 0 1 4 0v9c0 4-2 7-6 7h-1c-3 0-5-2-7-5l-3-5a2 2 0 0 1 3-2l2 2Z',
+  sliders:'M4 6h16M4 12h16M4 18h16M8 3v6M16 9v6M10 15v6',
+  selection:'M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4M8 8h8v8H8z',
+  magnet:'M5 3v9a7 7 0 0 0 14 0V3h-5v9a2 2 0 0 1-4 0V3H5ZM5 7h5M14 7h5',
+  duplicate:'M8 8h12v12H8zM4 16V4h12',
+  eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+  'eye-off':'m3 3 18 18M10 5h2c6 0 10 7 10 7s-1 2-3 4M6 6c-3 2-4 6-4 6s4 7 10 7c2 0 3-1 4-1M10 10a3 3 0 0 0 4 4',
+  lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
+  unlock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0M12 14v3',
   help:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM9 8a3 3 0 0 1 6 0c0 2-3 2-3 5M12 17h.01',
   creation:'m12 2 2.5 6.5L21 11l-6.5 2.5L12 20l-2.5-6.5L3 11l6.5-2.5L12 2ZM20 2v4M18 4h4',
   image: 'M3 3h18v18H3zM3 17l6-7 5 5 3-3 4 5M17 7h.01',

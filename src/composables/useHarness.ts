@@ -1,3 +1,4 @@
+import {syncCloudPreference} from './syncCloudPreference'
 import {privateCache} from '../core/privateCache'
 import {figureFetch,FigureEvents} from '../generation/api'
 import { selectedReferenceInputs,referenceSelectionSchema,type ReferenceSelection,type ReferencePurpose } from '../core/referenceInputs'
@@ -88,10 +89,11 @@ export function createHarness(editor: Editor,transport={fetch:figureFetch,events
     for (const provider of ['codex','claude'] as const) if (typeof settings[provider] === 'string') models.value[provider] = settings[provider].slice(0, 100)
   } catch { /* Invalid local preferences do not affect the figure. */ }
   watch([kind, models], () => { try { settingsCache.write( JSON.stringify({ kind: kind.value, ...models.value })) } catch { /* Optional preferences. */ } }, { deep: true })
+  syncCloudPreference('harness-settings',()=>({kind:kind.value,...models.value}),settings=>{if(settings.kind==='codex'||settings.kind==='claude')kind.value=settings.kind;for(const provider of ['codex','claude'] as const)if(typeof settings[provider]==='string')models.value[provider]=settings[provider].slice(0,100)},error)
   async function api(path: string, body?: unknown, method = 'POST',signal?:AbortSignal): Promise<unknown> {
     const response = await transport.fetch(`/api/harness${path}`, body !== undefined ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),...(signal?{signal}:{}) } : signal?{signal}:{})
     let value: unknown
-    try { value = await response.json() } catch { throw new Error('本地 Harness 接口不可用，请通过 pnpm dev 或 pnpm preview 运行') }
+    try { value = await response.json() } catch { throw new Error('云端 Harness 接口不可用，请刷新或重新登录') }
     if (!response.ok) throw new HarnessApiError(response.status,z.object({ error: z.string() }).safeParse(value).data?.error ?? 'Harness 请求失败')
     return value
   }
