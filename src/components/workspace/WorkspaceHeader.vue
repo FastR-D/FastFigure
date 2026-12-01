@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed,nextTick,ref } from 'vue'
-import { Avatar, Badge, Header, Box, Text, Button, Link,TextField } from '@fastrd/ui-vue'
+import { Badge, Header, Box, Text, Button, Link,TextField } from '@fastrd/ui-vue'
 import { BrandMark, Icon } from '../ui'
 import IconButton from '../ui/IconButton.vue'
 import WorkspaceHelp from './WorkspaceHelp.vue'
@@ -24,7 +24,6 @@ function syncClick(){if(editor.syncState.value==='conflict'){const alert=documen
     <Box class="header-location"><TextField v-if="rename" ref="input" v-model="name" class="header-name-input" aria-label="新名称" maxlength="100" @blur="saveName" @keydown.enter.prevent="saveName" @keydown.esc.prevent.stop="rename=false" /><Button v-else variant="quiet" class="header-figure-name" :disabled="!editor.writable.value" aria-label="编辑图件名称" :title="editor.figure.value.title" @click="editName">{{ editor.figure.value.title }}</Button><IconButton icon="chevron" label="项目设置" @click="$emit('project')" /><Badge class="cloud-role">{{ activeProject?.teamName||'个人项目' }} · {{ roleLabel(activeAccess?.myRole||'') }}</Badge></Box>
     <Box class="header-spacer" />
     <Button variant="quiet" class="save-indicator" :data-sync="editor.syncState.value" :aria-label="`云端状态：${saveLabel}`" @click="syncClick"><Box class="sync-dot" />{{ saveLabel }}</Button>
-    <Box class="cloud-peers"><Avatar v-for="peer in collaboration.peers.value.slice(0,4)" :key="peer.clientId" :name="peer.userName" size="sm" class="cloud-peer" :title="peer.userName+' · '+peer.targetLabel" /></Box>
     <Button variant="quiet" @click="editor.leftPanelOpen.value=true;editor.activePanel.value=editor.activePanel.value==='collaboration'?'components':'collaboration'">协作</Button>
     <Button v-if="activeAccess?.canInvite" variant="quiet" @click="collaboration.shareOpen.value=true">分享</Button>
     <Button variant="primary" class="export-trigger" aria-label="导出图件" @click="$emit('export')"><Icon name="export" /><Text>导出</Text></Button>
@@ -34,5 +33,5 @@ function syncClick(){if(editor.syncState.value==='conflict'){const alert=documen
   <WorkspaceHelp :open="helpOpen" @close="helpOpen=false" />
 </template>
 <style scoped>
-.cloud-role{white-space:nowrap}.cloud-peers{display:flex}.cloud-peer{background:var(--color-selected);color:var(--color-text);border:2px solid var(--color-panel);border-radius:50%;width:26px;height:26px;display:grid;place-items:center;font-size:12px;margin-left:-5px}.header-location{min-width:100px}.header-figure-name{max-width:240px;overflow:hidden;text-overflow:ellipsis}.header-separator{color:var(--color-muted);opacity:.6}.header-name-input{width:200px;min-height:28px}.sync-dot{width:6px;height:6px;border-radius:50%;background:var(--fastui-success)}.save-indicator[data-sync=dirty] .sync-dot{background:var(--fastui-warning)}.save-indicator[data-sync=saving] .sync-dot{background:var(--fastui-focus)}.save-indicator[data-sync=conflict] .sync-dot,.save-indicator[data-sync=error] .sync-dot{background:var(--fastui-danger)}@media(max-width:1200px){.cloud-peers,.cloud-role{display:none}.header-figure-name{max-width:160px}}
+.cloud-role{white-space:nowrap}.header-location{min-width:100px}.header-figure-name{max-width:240px;overflow:hidden;text-overflow:ellipsis}.header-separator{color:var(--color-muted);opacity:.6}.header-name-input{width:200px;min-height:28px}.sync-dot{width:6px;height:6px;border-radius:50%;background:var(--fastui-success)}.save-indicator[data-sync=dirty] .sync-dot{background:var(--fastui-warning)}.save-indicator[data-sync=saving] .sync-dot{background:var(--fastui-focus)}.save-indicator[data-sync=conflict] .sync-dot,.save-indicator[data-sync=error] .sync-dot{background:var(--fastui-danger)}@media(max-width:1200px){.cloud-role{display:none}.header-figure-name{max-width:160px}}
 </style>

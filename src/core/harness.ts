@@ -187,6 +187,8 @@ export function parseHarnessResponse(text: string, original: FigureDocument, cat
   }
   const referenceUses=mergeReferenceUses(original.referenceUses,referenceUse)
   const candidate = { ...parsed.data.figure, references: clone(original.references),...(original.publication?{publication:clone(original.publication)}:{}),...(referenceUses?{referenceUses}:{}),...(original.compositionPlans?{compositionPlans:clone(original.compositionPlans)}:{}),...(original.styleUses?{styleUses:clone(original.styleUses)}:{}),...(original.imageDrafts?{imageDrafts:clone(original.imageDrafts)}:{}) }
+  if (original.canvas.titleHidden) candidate.canvas.titleHidden = true
+  else delete candidate.canvas.titleHidden
   if (!candidate.style.paletteId && original.style.paletteId) candidate.style.paletteId = original.style.paletteId
   // Preserve attached provenance if a model omits it while revising existing objects.
   for (const object of [...candidate.nodes, ...candidate.containers]) {

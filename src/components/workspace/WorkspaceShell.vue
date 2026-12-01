@@ -3,6 +3,7 @@ import { defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, watch }
 import { Box, Main, Text, Button } from '@fastrd/ui-vue'
 import { Icon } from '../ui'
 import { createEditor, editorKey } from '../../composables/useEditor'
+import type { FigureDocument } from '../../core/model'
 import {provideCollaboration} from '../../composables/useCollaboration'
 import {downloadFile} from '../../core/export'
 import {activeProject,activeAccess} from '../../product/context'
@@ -34,7 +35,8 @@ const StyleAssetDialog=defineAsyncComponent(()=>import('../library/StyleAssetDia
 const PanelLayoutDialog=defineAsyncComponent(()=>import('./PanelLayoutDialog.vue'))
 const PublicationDialog=defineAsyncComponent(()=>import('./PublicationDialog.vue'))
 const DetailInsetDialog=defineAsyncComponent(()=>import('./DetailInsetDialog.vue'))
-const editor = createEditor()
+const props = defineProps<{ initialFigure?: FigureDocument }>()
+const editor = createEditor(undefined, props.initialFigure)
 provide(editorKey, editor)
 const collaboration=provideCollaboration(editor)
 const notifications = createNotifications()

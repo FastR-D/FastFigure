@@ -83,6 +83,7 @@ export function compileReconstruction(original:FigureDocument,task:Extract<Recon
   if(task.destination==='new'){
     candidate=clone(valid);candidate.references=clone(original.references)
     if(original.publication)candidate.publication=clone(original.publication)
+    if(original.canvas.titleHidden)candidate.canvas.titleHidden=true
     const x=(1000-candidate.containers[0]!.width)/2,y=90
     for(const object of [...candidate.containers,...candidate.nodes])translateGeometry(object,x,y)
   }else {const asset=captureComponent(valid,'stage',reference.title,'从参考图重建的可编辑图元',['重建']),inserted=instantiateComponent(original,asset,task.parentId,true);candidate=inserted.document

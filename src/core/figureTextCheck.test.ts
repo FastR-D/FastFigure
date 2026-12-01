@@ -2,7 +2,7 @@ import {describe,expect,it} from 'vitest'
 import {clone,createBlank,parseDocument,type FigureNode} from './model'
 import {checkFigureText} from './figureTextCheck'
 import {layoutWrappedText,wrapText} from './typography'
-import {nodeVisual,type SvgElement,exportSvg} from './svg'
+import {createScene,nodeVisual,type SvgElement,exportSvg} from './svg'
 import {captureComponent,componentDocument,scaleComponent} from './assets'
 import {harnessPrompt,parseHarnessResponse} from './harness'
 import {textCheckReportSchema} from './textCheckContract'
@@ -13,6 +13,20 @@ import {DOMParser} from '@xmldom/xmldom'
 const node=(patch:Partial<FigureNode>={}):FigureNode=>({id:'caption',kind:'text',label:'First line\nSecond line',parentId:'stage',x:100,y:200,width:240,height:24,textStyle:{size:15},...patch})
 function texts(elements:SvgElement[]){const result:SvgElement[]=[];function visit(e:SvgElement|string){if(typeof e==='string')return;if(e.tag==='text')result.push(e);e.children?.forEach(visit)}elements.forEach(visit);return result}
 describe('renderer-backed native text checks',()=>{
+  it('removes the visible canvas title without changing the figure name or heading objects',()=>{
+    const doc=createBlank()
+    doc.title='Figure name'
+    doc.publication={...defaultPublicationSettings,showTitle:true}
+    doc.nodes=[node({label:'Independent heading',height:44})]
+    expect(texts(createScene(doc)).map(text=>text.children?.join(''))).toContain(doc.title)
+    doc.canvas.titleHidden=true
+    const saved=parseDocument(JSON.parse(JSON.stringify(doc)))
+    const labels=texts(createScene(saved)).map(text=>text.children?.join(''))
+    expect(labels).not.toContain(doc.title)
+    expect(labels).toContain('Independent heading')
+    expect(exportSvg(saved)).not.toContain('>Figure name</text>')
+    expect(exportSvg(saved)).toContain('<title>Figure name</title>')
+  })
   it('measures final physical text and stroke sizes through native scale and affine transforms, skipping invisible paint',()=>{
     const doc=createBlank();Object.assign(doc.containers[0]!,{role:'component',visual:{fill:'none',stroke:'none'}})
     doc.nodes=[node({id:'scaled',label:'Scaled label',metricScale:.5,height:44,textStyle:{size:10}}),node({id:'affine',label:'Affine label',height:44,textStyle:{size:20},textLayout:{x:0,y:.8,matrix:[2,0,0,.5]}}),node({id:'hidden',visual:{opacity:0}}),node({id:'line',kind:'path',label:'Leader',y:320,width:100,height:20,path:{points:[{x:0,y:0},{x:1,y:1}],arrow:'open'},visual:{fill:'none',stroke:'#123456',strokeWidth:1,strokeMatrix:[2,0,0,.5]}})]

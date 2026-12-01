@@ -50,12 +50,14 @@ export type TextEditField = 'label' | 'description' | `structure:${number}`
 type MaterialPanel = 'components' | 'layers' | 'styles' | 'references' | 'icons' | 'palettes' | 'gallery'
 
 
-export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(figure:FigureDocument)=>boolean}) {
+export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(figure:FigureDocument)=>boolean}, initialFigure?:FigureDocument) {
   const writable=computed(()=>storage?true:activeProject.value?activeAccess.value?.canWrite===true:true)
   const syncState=ref<'synced'|'saving'|'dirty'|'conflict'|'error'>('synced')
   let autosave:ReturnType<typeof setTimeout>|undefined,hydrating=false,disposed=false
   const libraryDrag=createLibraryDrag()
-  const figure = ref<FigureDocument>(editableFigure(createExample()))
+  const project = storage ? null : activeProject.value
+  const initial = storage?.read() ?? project?.payload.figure ?? (project ? { ...createBlank(), title: project.name } : createExample())
+  const figure = ref<FigureDocument>(initialFigure ?? editableFigure(initial))
   const root = computed(() => rootContainer(figure.value))
   const selectedIds = ref<string[]>(['stage'])
   const selectedId = computed({ get: () => selectedIds.value.at(-1) ?? 'stage', set: (id: string) => { selectedIds.value = [id] } })
@@ -119,9 +121,6 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
     evidenceRegion.value = evidence?.image && evidence.image.sha256 === activeReference.value?.sha256 ? clone(evidence.image.region) : { ...wholeImage }
   })
   let dragBefore: FigureDocument | null = null,dragSelectionBefore:string[]=[]
-  if(storage){const initial=storage.read();if(initial)figure.value=editableFigure(initial)}
-  else if(activeProject.value?.payload.figure) figure.value=editableFigure(activeProject.value.payload.figure)
-  else if(activeProject.value){figure.value=editableFigure(createBlank());figure.value.title=activeProject.value.name}
   function scheduleSave(){clearTimeout(autosave);if(!storage&&activeProject.value&&writable.value&&!disposed&&syncState.value!=='conflict')autosave=setTimeout(()=>{if(dragBefore){scheduleSave();return}void save()},1500)}
   watch(figure, () => {if(hydrating)return;saved.value=false;if(syncState.value!=='conflict')syncState.value='dirty';scheduleSave()}, { deep: true, flush: 'sync' })
   function dispose(){disposed=true;clearTimeout(autosave)}
@@ -514,7 +513,9 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
     try {
       const project=activeProject.value;if(!project)throw new Error('请从管理台打开项目')
       const snapshot=JSON.stringify(figure.value)
-      const next=await productAPI<ProductProject>(projectURL(),mutation('PUT',{name:figure.value.title||project.name,revision:project.revision,payload:{figure:JSON.parse(snapshot)},archived:false}))
+      const previousTitle=(project.payload.figure as Partial<FigureDocument>|undefined)?.title??project.name
+      const name=figure.value.title===previousTitle?project.name:figure.value.title
+      const next=await productAPI<ProductProject>(projectURL(),mutation('PUT',{name,revision:project.revision,payload:{figure:JSON.parse(snapshot)},archived:false}))
       activeProject.value=next;saved.value=JSON.stringify(figure.value)===snapshot;syncState.value=saved.value?'synced':'dirty';storageError.value='';return true
     } catch(error){saved.value=false;syncState.value=error instanceof ProductAPIError&&error.status===409?'conflict':'error';storageError.value=error instanceof Error?error.message:'保存失败';return false}
   }

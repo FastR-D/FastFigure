@@ -10,7 +10,7 @@ import TeamsPanel from './TeamsPanel.vue'
 import ProjectActionModal from './ProjectActionModal.vue'
 import {activeUser} from './context'
 import './portal.css'
-import './product-font'
+import {loadProductFont} from './product-font'
 const props=defineProps<{name:string;description:string;kind:'figure'|'ppt'}>()
 type Tab='teams'|'projects'|'archive'|'account'|'users'|'settings'|'audit'
 const user=ref<ProductUser|null>(null),projects=ref<ProductProject[]>([]),users=ref<ProductUser[]>([]),audit=ref<{id:number;action:string;target:string;createdAt:string}[]>([])
@@ -55,7 +55,7 @@ function updateUser(item:ProductUser,role:ProductUser['role'],enabled:boolean){v
 function saveSettings(){void action(async()=>{await productAPI('/api/admin/settings',{method:'PUT',body:JSON.stringify({registration:registration.value})});await loadAdmin();notice.value='设置已保存'})}
 function logout(){void action(async()=>{await productAPI('/api/auth/logout',{method:'POST',body:'{}'});clearPrivateCacheIdentity();location.assign('/')})}
 function auditLabel(action:string){return ({'user.update':'更新用户权限','settings.update':'更新站点设置','user.disable':'停用用户','user.role':'调整用户角色'} as Record<string,string>)[action]||action}
-onMounted(refresh)
+onMounted(() => { loadProductFont(); void refresh() })
 </script>
 <template>
  <Box class="product-shell" :class="{'product-public':landing||login}">

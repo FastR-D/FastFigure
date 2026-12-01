@@ -4,6 +4,7 @@ import {activeAccess,activeProject,activeUser} from '../product/context'
 import {createEditor} from './useEditor'
 import {cloudLibrary} from './useCloudLibrary'
 import type {ProductProject} from '../product/api'
+import {createBlank} from '../core/model'
 const access={hasAccess:true,projectId:'cloud',projectName:'Cloud',myRole:'owner' as const,canRequestAccess:false,canRead:true,canWrite:true,canComment:true,canInvite:true,canManage:true,canUseHarness:true}
 const project:ProductProject={...access,id:'cloud',name:'Cloud',payload:{},revision:1,archived:false,updatedAt:'2026-11-29',ownerId:'u',ownerName:'User',teamId:'',teamName:'',visibility:'private',memberCount:1}
 let scope:EffectScope
@@ -14,6 +15,17 @@ describe('cloud editor persistence',()=>{
   const fetch=vi.fn(async(_url:string,init:RequestInit)=>Response.json({...project,...JSON.parse(init.body as string),revision:2}));vi.stubGlobal('fetch',fetch)
   const editor=scope.run(()=>createEditor())!;editor.update(doc=>{doc.title='First'});await vi.advanceTimersByTimeAsync(1000);editor.update(doc=>{doc.title='Second'});await vi.advanceTimersByTimeAsync(1499);expect(fetch).not.toHaveBeenCalled();await vi.advanceTimersByTimeAsync(1)
   expect(fetch).toHaveBeenCalledTimes(1);expect(JSON.parse(fetch.mock.calls[0]![1].body as string)).toMatchObject({name:'Second',revision:1});expect(editor.syncState.value).toBe('synced');expect(activeProject.value?.revision).toBe(2)
+ })
+ it('keeps the cloud project name when only the canvas title visibility changes',async()=>{
+  const figure=createBlank()
+  figure.title='Canvas title'
+  activeProject.value={...project,payload:{figure}}
+  const fetch=vi.fn(async(_url:string,init:RequestInit)=>Response.json({...project,...JSON.parse(init.body as string),revision:2}))
+  vi.stubGlobal('fetch',fetch)
+  const editor=scope.run(()=>createEditor())!
+  editor.update(doc=>{doc.canvas.titleHidden=true})
+  await editor.save()
+  expect(JSON.parse(fetch.mock.calls[0]![1].body as string)).toMatchObject({name:'Cloud',payload:{figure:{title:'Canvas title',canvas:{titleHidden:true}}}})
  })
  it('preserves a conflicted draft and protects it before reloading the cloud version',async()=>{
   const fetch=vi.fn(async(url:string,init?:RequestInit)=>{if(init?.method==='PUT')return Response.json({error:'Conflict'},{status:409});if(url.endsWith('/checkpoints'))return Response.json({id:'saved-draft'});return Response.json({...project,revision:2})});vi.stubGlobal('fetch',fetch)

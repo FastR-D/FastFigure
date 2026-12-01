@@ -9,4 +9,4 @@
 @font-face { font-family:'Comic Neue'; font-style:italic; font-weight:700; font-display:swap; src:url('/fonts/comic-neue-bolditalic.woff2') format('woff2'); }
 @font-face { font-family:'Patrick Hand'; font-style:normal; font-weight:400; font-display:swap; src:url('/fonts/patrick-hand.woff2') format('woff2'); }
 @font-face { font-family:'Excalifont'; font-style:normal; font-weight:400; font-display:swap; src:url('/fonts/excalifont-regular.woff2') format('woff2'); }
-:root { --font-sans:'MiSans',sans-serif; --font-mono:'JetBrains Mono',monospace; font-family:var(--font-sans); font-synthesis:style; }
+:root { --font-sans:"Noto Sans SC Variable", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif; --fastui-font:var(--font-sans); --font-mono:'JetBrains Mono',monospace; font-family:var(--font-sans); font-synthesis:style; }

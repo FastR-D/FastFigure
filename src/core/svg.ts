@@ -292,11 +292,16 @@ function containerVisual(c: FigureContainer, doc: FigureDocument): SvgElement {
   result.push(text(titleX,c.y+29,titleLabel,{...textAttributes(titleStyle,true,doc.style.fontFamily),'text-anchor':titleAlign==='center'?'middle':titleAlign==='right'?'end':'start','data-edit-field':'label',...wrappedTextAttributes(titleLayout,'label',titleAvailable,38,titleSize)}))
   return el('g', { 'data-container-id': c.id,'data-container-surface':surface,opacity:c.visual?.opacity??1 }, result)
 }
+export function showsCanvasTitle(doc: FigureDocument, enabled = doc.publication?.showTitle ?? !isPaperStyle(doc.style)): boolean {
+  const root = rootContainer(doc)
+  return enabled && !doc.canvas.titleHidden && root.y >= 90 && !root.dataChart && doc.title !== root.title
+}
+
 export function createScene(doc: FigureDocument, showDocumentTitle = true, routes: FigureRoutes = routeFigure(doc),includedIds?:Set<string>): SvgElement[] {
   const markerId = (id:string) => `ff-arrow-${id}-${hash(JSON.stringify(resolveStyle(doc,id)))}`
   const result: SvgElement[] = [
     el('defs', {}, [...doc.containers.map(c=>[markerId(c.id),figurePaint(resolveStyle(doc,c.id)).ink]),['ff-arrow-blocked','#c54747']].map(([id, ink]) => el('marker', { id:id!, viewBox: '0 0 8 8', refX: 7.5, refY: 4, markerWidth: 6, markerHeight: 6, orient: 'auto' }, [el('path', { d: 'M0 0 L8 4 L0 8Z', fill: ink! })]))),
-    ...(showDocumentTitle && rootContainer(doc).y >= 90&&!rootContainer(doc).dataChart&&doc.title!==rootContainer(doc).title ? [text(68, 68, doc.title, { 'font-size': 22, 'font-weight': 600 })] : []),
+    ...(showsCanvasTitle(doc, showDocumentTitle) ? [text(68, 68, doc.title, { 'font-size': 22, 'font-weight': 600 })] : []),
   ]
   result[0]!.children!.push(el('filter',{id:'ff-drop-shadow',x:'-30%',y:'-30%',width:'160%',height:'180%','color-interpolation-filters':'sRGB'},[el('feDropShadow',{dx:0,dy:2,stdDeviation:2,'flood-color':'#14243a','flood-opacity':.22})]))
   const effects=(o:FigureNode|FigureContainer):SvgElement['attrs']=>({...((o.rotation??0)!==0?{transform:`rotate(${o.rotation} ${o.x+o.width/2} ${o.y+o.height/2})`}:{}),...(o.visual?.shadow?{filter:'url(#ff-drop-shadow)'}:{})})

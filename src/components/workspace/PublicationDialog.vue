@@ -10,19 +10,19 @@ import {checkPublication,publicationReportPacket} from '../../core/publication'
 import {defaultPublicationSettings,publicationSettingsSchema,publicationSizeReferences,publicationSizeSource,publicationTypeSource} from '../../core/publicationContract'
 import {downloadFile} from '../../core/export'
 const editor=useEditor(),initial=editor.figure.value.publication??defaultPublicationSettings
-const widthMm=ref(initial.widthMm),minFontPt=ref(initial.minFontPt),minStrokePt=ref(initial.minStrokePt),showTitle=ref(initial.showTitle),zoom=ref(100),error=ref(''),exporting=ref(false)
+const widthMm=ref(initial.widthMm),minFontPt=ref(initial.minFontPt),minStrokePt=ref(initial.minStrokePt),showTitle=ref(initial.showTitle&&!editor.figure.value.canvas.titleHidden),zoom=ref(100),error=ref(''),exporting=ref(false)
 const customWidth=ref(false),cropped=ref(!!editor.figure.value.canvas.frame),frame=ref({...outputFrame(editor.figure.value)})
 const cropValid=computed(()=>!cropped.value||outputFrameSchema.safeParse(frame.value).success&&frame.value.x+frame.value.width<=editor.figure.value.canvas.width&&frame.value.y+frame.value.height<=editor.figure.value.canvas.height)
 function fitContent(){const nodes=editor.figure.value.nodes.filter(n=>n.kind!=='port');if(!nodes.length)return;const x=Math.max(0,Math.min(...nodes.map(n=>n.x))-12),y=Math.max(0,Math.min(...nodes.map(n=>n.y))-12);frame.value={x,y,width:Math.min(editor.figure.value.canvas.width-x,Math.max(...nodes.map(n=>n.x+n.width))+12-x),height:Math.min(editor.figure.value.canvas.height-y,Math.max(...nodes.map(n=>n.y+n.height))+12-y)};cropped.value=true}
 const parsed=computed(()=>publicationSettingsSchema.safeParse({version:1,widthMm:widthMm.value,minFontPt:minFontPt.value,minStrokePt:minStrokePt.value,showTitle:showTitle.value}))
 const settings=computed(()=>parsed.value.success?parsed.value.data:null)
-const figure=computed(()=>({...editor.figure.value,canvas:{...editor.figure.value.canvas,frame:cropped.value&&cropValid.value?frame.value:undefined},...(settings.value?{publication:settings.value}:{})}))
+const figure=computed(()=>({...editor.figure.value,canvas:{...editor.figure.value.canvas,frame:cropped.value&&cropValid.value?frame.value:undefined,...(showTitle.value?{titleHidden:undefined}:{})},...(settings.value?{publication:settings.value}:{})}))
 const report=computed(()=>settings.value&&cropValid.value?checkPublication(figure.value,settings.value):null)
 const paperStyle=computed(()=>{const width=(settings.value?.widthMm??initial.widthMm)*96/25.4*zoom.value/100;return{width:`${width}px`,height:`${width*outputFrame(figure.value).height/outputFrame(figure.value).width}px`}})
 const preset=computed(()=>!customWidth.value&&publicationSizeReferences.some(item=>item.widthMm===widthMm.value)?String(widthMm.value):'custom')
 function choosePreset(value:string){customWidth.value=value==='custom';if(!customWidth.value)widthMm.value=Number(value)}
 function close(){editor.publicationOpen.value=false}
-function apply(){if(settings.value&&cropValid.value&&editor.update(doc=>{doc.publication=settings.value!;if(cropped.value)doc.canvas.frame=outputFrameSchema.parse(frame.value);else delete doc.canvas.frame}))close()}
+function apply(){if(settings.value&&cropValid.value&&editor.update(doc=>{doc.publication=settings.value!;if(showTitle.value)delete doc.canvas.titleHidden;if(cropped.value)doc.canvas.frame=outputFrameSchema.parse(frame.value);else delete doc.canvas.frame}))close()}
 function clear(){if(editor.setPublication())close()}
 function locate(id:string){editor.connectMode.value=false;editor.connectionSource.value=null;editor.select(id);close()}
 async function exportReport(){

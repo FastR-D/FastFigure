@@ -71,7 +71,7 @@ async function run() {
       <Text v-if="editor.blockedRoutes.value.length" class="error-text" role="status">当前有 {{ editor.blockedRoutes.value.length }} 条受阻连线，导出中保留红色虚线标记；可返回画布调整布局或端口。</Text>
       <TextCheckReport v-if="textCheck" :report="textCheck" @locate="locateText" />
       <Button size="sm" :disabled="exporting" @click="configurePublication"><Icon name="ruler" />{{ publication?'调整论文尺寸':'设置论文尺寸' }}</Button>
-      <Text v-if="publication" class="muted-caption">SVG 整图宽 {{ publication.widthMm }} mm；{{ publication.showTitle?'显示':'隐藏' }}工程标题。工程 JSON 保留论文尺寸设置。</Text>
+      <Text v-if="publication" class="muted-caption">SVG 整图宽 {{ publication.widthMm }} mm；{{ publication.showTitle&&!editor.figure.value.canvas.titleHidden?'显示':'隐藏' }}工程标题。工程 JSON 保留论文尺寸设置。</Text>
       <PublicationReport v-if="publicationCheck&&publication" :report="publicationCheck" :settings="publication" @locate="locateText" />
     </ModalBody>
     <Footer><Button @click="close">取消</Button><Button variant="primary" :disabled="exporting" @click="run"><Icon name="export" />{{ exporting?'正在导出…':'下载文件' }}</Button></Footer>

@@ -136,7 +136,7 @@ export type FigureContainer = z.infer<typeof containerSchema>
 export const figureDocumentSchema = z.object({
   publication:publicationSettingsSchema.optional(),
   version: z.literal('0.2'), title: z.string().min(1).max(100),folder:z.string().trim().min(1).max(100).optional(),
-  canvas: z.object({ width:canvasDimensionSchema, height:canvasDimensionSchema,frame:outputFrameSchema.optional() }),
+  canvas: z.object({ width:canvasDimensionSchema, height:canvasDimensionSchema,frame:outputFrameSchema.optional(),titleHidden:z.boolean().optional() }),
   style: z.object({ designSystem:z.enum(['paper','legacy']).optional(),paperTheme:paperThemeTokensSchema.optional(),fontRoles:fontRolesSchema.optional(),fontFamily:fontFamilySchema.optional(),sketchStyle:z.enum(sketchStyleIds).optional(),preset: z.enum(styleIds), roughness: z.number().min(0).max(2), seed: z.number().int().min(1).max(2147483647), accent: z.enum(accentIds), paletteId: paletteIdSchema.optional(), colorIndex:z.number().int().min(0).max(11).optional(), colorMap:colorMapSchema.optional() }),
   nodes: z.array(nodeSchema).max(240), edges: z.array(edgeSchema).max(120),
   containers: z.array(containerSchema).min(1).max(21),

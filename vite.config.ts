@@ -1,3 +1,4 @@
+import { compressWorkspaceAssets } from './compress-workspace-assets.ts'
 import {defineConfig,type Plugin} from 'vite'
 import vue from '@vitejs/plugin-vue'
 import {readFileSync} from 'node:fs'
@@ -19,4 +20,4 @@ export const assistantReactShim=[
  {find:/^react\/compiler-runtime$/,replacement:'@assistant-ui/tap/standalone-shim/compiler-runtime'},
  {find:/^react$/,replacement:'@assistant-ui/tap/standalone-shim'},
 ]
-export default defineConfig({plugins:[vue(),compactPalettes()],resolve:{alias:assistantReactShim},server:{strictPort:true,proxy:{'/api':{target:'http://127.0.0.1:5178'}}},build:{rolldownOptions:{output:{codeSplitting:{groups:[{name:'palette-catalogue',test:/materials\/palettes\.json$/}]}}}}})
+export default defineConfig({plugins:[vue(),compactPalettes(),compressWorkspaceAssets()],resolve:{alias:assistantReactShim},server:{strictPort:true,proxy:{'/api':{target:'http://127.0.0.1:5178'}}},build:{rolldownOptions:{output:{codeSplitting:{groups:[{name:'palette-catalogue',test:/materials\/palettes\.json$/}]}}}}})
