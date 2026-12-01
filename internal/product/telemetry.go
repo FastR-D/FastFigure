@@ -130,6 +130,7 @@ func (t *telemetryReporter) flush() {
 		}
 		req.SetBasicAuth(url.QueryEscape(t.clientID), url.QueryEscape(t.secret))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-FastCAS-Activity-Aggregation", "daily")
 		resp, err := t.client.Do(req)
 		if err == nil {
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
