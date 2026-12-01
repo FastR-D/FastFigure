@@ -624,7 +624,7 @@ export class HarnessService {
   }
   checkpoint() {
     return {
-      sessions: [...this.sessions.values()].map(session => ({info:session.info,turns:session.turns,omitted:session.omitted,remoteSession:session.adapter instanceof ClientAdapter?session.adapter.exportSession():undefined})),
+      sessions: [...this.sessions.values()].map(session => ({info:session.info,turns:session.turns,omitted:session.omitted,remoteSession:session.adapter instanceof ClientAdapter?session.adapter.exportSession():undefined,execution:session.adapter instanceof ClientAdapter?session.adapter.exportExecution():undefined})),
       runs: [...this.runs.values()].filter(run=>run.status!=='running').slice(-12).map(run=>({id:run.id,sessionId:run.sessionId,status:run.status,events:run.events,baseFigure:run.baseFigure,canvasBaseline:run.canvasBaseline,content:run.content})),
     }
   }
@@ -632,7 +632,7 @@ export class HarnessService {
     if(this.sessions.size||this.runs.size)return
     for(const saved of value.sessions){
       const adapter=this.factory(saved.info.kind)
-      if(adapter instanceof ClientAdapter&&saved.remoteSession)adapter.restoreSession(saved.remoteSession)
+      if(adapter instanceof ClientAdapter&&saved.remoteSession)adapter.restoreSession(saved.remoteSession,saved.execution)
       const turns=saved.turns.map(turn=>turn.status==='running'?{...turn,status:'failed' as const,error:'页面关闭中断了结果校验。执行记录保留在 Harness，请核对后重新生成。'}:turn)
       this.sessions.set(saved.info.id,{info:saved.info,adapter,turns,omitted:saved.omitted})
     }

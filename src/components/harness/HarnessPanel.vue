@@ -6,7 +6,8 @@ import { ErrorMessage, Icon } from '../ui'
 import IconButton from '../ui/IconButton.vue'
 import { useEditor } from '../../composables/useEditor'
 import { createHarness } from '../../composables/useHarness'
-import type { HarnessKind } from '../../core/harness'
+import HarnessSettings from '../../product/HarnessSettings.vue'
+import { harnessPreference } from '../../product/harness-preference'
 import HarnessAttachments from './HarnessAttachments.vue'
 import HarnessMessage from './HarnessMessage.vue'
 import { useFigureAssistant } from '../../assistant/runtime'
@@ -17,6 +18,10 @@ import StyleAssetSummary from '../library/StyleAssetSummary.vue'
 import type { ReconstructionTask } from '../../core/reconstructionContract'
 const editor = useEditor(), harness = createHarness(editor), settingsOpen = ref(false)
 const config = useFigureAssistant(harness)
+watch(harnessPreference, preference => {
+  if (preference.provider && preference.provider !== harness.kind.value) harness.setKind(preference.provider)
+  else void harness.refresh()
+}, { immediate: !!harnessPreference.value.provider })
 const surface = useTemplateRef<HTMLElement>('surface')
 const provider = computed(() => harness.kind.value === 'codex' ? 'Codex' : 'Claude')
 const open = computed(() => editor.activePanel.value === 'assistant')
@@ -51,7 +56,7 @@ onBeforeUnmount(harness.dispose)
 
 <template>
   <Aside v-show="open" ref="surface" class="assistant-panel" data-assistant-panel aria-label="Harness 绘图助手">
-    <Box class="assistant-session-bar"><Select :value="harness.selectedSessionId.value" :disabled="harness.locked.value || harness.loading.value" :options="harness.sessions.value.map((s,i) => ({value:s.id,label:`${s.kind} · ${s.title} (${harness.sessions.value.length-i})`}))" placeholder="新的绘图会话" size="sm" aria-label="Harness 会话" @change="harness.loadSession($event)" /><IconButton icon="plus" label="新建会话" :disabled="harness.locked.value || harness.loading.value || harness.status.value?.state !== 'ready'" @click="harness.newSession" /></Box>
+    <Box class="assistant-session-bar"><Button size="xs" variant="quiet" @click="settingsOpen = true">Harness</Button><Select :value="harness.selectedSessionId.value" :disabled="harness.locked.value || harness.loading.value" :options="harness.sessions.value.map((s,i) => ({value:s.id,label:`${s.kind} · ${s.title} (${harness.sessions.value.length-i})`}))" placeholder="新的绘图会话" size="sm" aria-label="Harness 会话" @change="harness.loadSession($event)" /><IconButton icon="plus" label="新建会话" :disabled="harness.locked.value || harness.loading.value || harness.status.value?.state !== 'ready'" @click="harness.newSession" /></Box>
     <RepairPlanProgress :harness="harness" />
     <AuiProvider :config="config">
       <ThreadPrimitiveRoot class="assistant-thread" :key="harness.selectedSessionId.value">
@@ -96,7 +101,7 @@ onBeforeUnmount(harness.dispose)
     <ModalBody>
       <ErrorMessage :message="harness.error.value" />
       <Box class="assistant-settings">
-      <Box class="assistant-setting-grid"><Field><Text>Harness</Text><Select :value="harness.kind.value" :disabled="harness.locked.value || harness.loading.value" :options="[{value:'codex',label:'Codex'}, {value:'claude',label:'Claude'}]" size="sm" aria-label="Harness 类型" @change="harness.setKind($event as HarnessKind)" /></Field><Field><Text>模型</Text><TextField v-model="harness.model.value" :disabled="harness.locked.value" maxlength="100" aria-label="Harness 模型" placeholder="CLI 默认模型" /></Field></Box>
+      <HarnessSettings v-if="settingsOpen" @saved="settingsOpen = false" />
       <Box class="harness-status"><Icon :name="harness.status.value?.state === 'ready' ? 'check' : 'info'" /><Text>{{ harness.loading.value ? '正在连接…' : harness.status.value?.state === 'ready' ? 'CLI 可用' : 'CLI 不可用' }}</Text><IconButton icon="refresh" label="重新检测 Harness" :disabled="harness.loading.value || harness.locked.value" @click="harness.refresh" /></Box>
       <Text class="muted-caption">{{ harness.status.value?.version }} · {{ harness.status.value?.message || '使用云端 CLI 登录与模型配置' }}</Text>
       <Disclosure>
