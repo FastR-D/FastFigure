@@ -1,5 +1,9 @@
 # Harness 接入
 
+产品工作台经 Go 服务从 `/api/projects/<id>/harness/*` 使用 FastHarness v1。开发默认连接本机桥接。参考图审阅可使用本机 MCP 技能及参考目录，公开文献由 Crossref 查询。图像任务有独立的能力配置和产物接口。配置步骤见 [FastFigure README](../../README.md#harness-绘图助手)。
+
+以下记录包含原开发夹具的本地接口与实现背景。产品 v1 的环境和工具由 FastHarness 的 profile 与本机 MCP 配置管理。
+
 ## 参考实现
 
 - 共享 Harness 包：统一适配器、会话和流式事件。

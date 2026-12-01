@@ -6,10 +6,10 @@ import PlotAlignmentSummary from '../charts/PlotAlignmentSummary.vue'
 import ColorMapSummary from '../library/ColorMapSummary.vue'
 import StyleAssetSummary from '../library/StyleAssetSummary.vue'
 import { computed, ref } from 'vue'
-import { Article, Box, Button, Disclosure, DisclosureTrigger, Header, Text, TextArea } from '@fastrd/ui-vue'
-import { ErrorMessage, BrandMark, Icon } from '../ui'
-import type { Harness } from '../../composables/useHarness'
+import { Badge, Box, Button, Disclosure, DisclosureTrigger, Header, Loading, Text, TextArea } from '@fastrd/ui-vue'
+import { ErrorMessage, Icon } from '../ui'
 import type { HarnessTurn } from '../../core/harness'
+import type { Harness } from '../../composables/useHarness'
 import FigureRenderer from '../figure/FigureRenderer'
 import FigureReview from './FigureReview.vue'
 import ReconstructionReview from './ReconstructionReview.vue'
@@ -28,22 +28,28 @@ import SharedLegendSummary from '../charts/SharedLegendSummary.vue'
 import SharedYAxisSummary from '../charts/SharedYAxisSummary.vue'
 import {useEditor} from '../../composables/useEditor'
 import type { ReconstructionTask } from '../../core/reconstructionContract'
-const props = defineProps<{ turn: HarnessTurn; harness: Harness; provider: string; number: number }>()
+const props = defineProps<{ turn: HarnessTurn; harness: Harness }>()
 const emit = defineEmits<{ retry: [content: string,task?:ReconstructionTask]; inspect: [id: string] }>()
 const editor=useEditor()
+const reviewLabels = { none: '', pending: '待审阅', applied: '已应用', discarded: '已丢弃' }
 function capture(){if(props.harness.reviewFigure.value)editor.openComponentCapture(props.harness.reviewFigure.value,{kind:'candidate',runId:props.turn.id,review:props.turn.review},[])}
 const current = computed(() => props.turn.id === props.harness.runId.value)
 const cumulative=ref(false)
-const reviewLabels = { none: '', pending: '待审阅', applied: '已应用', discarded: '已丢弃' }
-const badge = computed(() => props.turn.status === 'running' ? props.turn.designReview?'审阅中':'生成中' : props.turn.status === 'failed' ? '失败' : props.turn.status === 'cancelled' ? '已停止' : reviewLabels[props.turn.review] || '已完成')
+const badge = computed(() => {
+  const item = props.turn
+  if (item.status === 'running') return item.designReview ? '审阅中' : '生成中'
+  if (item.status === 'failed') return '失败'
+  if (item.status === 'cancelled') return '已停止'
+  return reviewLabels[item.review] || '已完成'
+})
 </script>
 
 <template>
-  <Box class="assistant-turn" :data-turn-id="turn.id">
-    <Article class="assistant-message assistant-message-user"><Header><Icon name="cursor" /><Text>你 · 第 {{ turn.ordinal??number }} 轮</Text></Header><Text>{{ turn.content }}</Text></Article>
-    <Article class="assistant-message assistant-message-agent">
-      <Header><BrandMark /><Text>{{ provider }}</Text><Text class="assistant-run-badge">{{ badge }}</Text></Header>
-      <Text class="muted-caption">{{ new Date(turn.createdAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) }} · {{ turn.model || 'CLI 默认模型' }}</Text>
+  <Box class="assistant-result">
+      <Header class="assistant-result-meta">
+        <Text>{{ new Date(turn.createdAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) }} · {{ turn.model || 'CLI 默认模型' }}</Text>
+        <Badge :tone="turn.status === 'failed' ? 'danger' : turn.review === 'applied' ? 'success' : 'info'">{{ badge }}</Badge>
+      </Header>
       <RepositoryRecall v-if="turn.repositoryRecall" :report="turn.repositoryRecall" :run-id="turn.id" :running="turn.status==='running'" />
       <Text v-if="turn.task" class="reconstruction-turn-label">{{ turn.task.kind==='reconstruct'?'参考图结构重建':'原图分区修复' }}</Text>
       <Text v-if="turn.chartData" class="reconstruction-turn-label">数据选图 · {{ turn.chartData.name }} · {{ turn.chartData.rows }} 行 × {{ turn.chartData.columns }} 列</Text>
@@ -60,14 +66,13 @@ const badge = computed(() => props.turn.status === 'running' ? props.turn.design
       <Box v-if="turn.auditRepair" class="audit-repair-summary"><Text>依据视觉问题修复 · {{ turn.auditRepair.findings.length }} 项</Text><Text v-for="item in turn.auditRepair.findings" :key="item.id" class="muted-caption">{{ item.title }}</Text><Button size="xs" variant="quiet" :disabled="harness.locked.value||harness.loading.value||!harness.turns.value.some(t=>t.id===turn.auditRepair?.auditRunId&&t.available)" @click="emit('inspect',turn.auditRepair.auditRunId)">查看问题报告</Button></Box>
       <Text v-if="turn.inputImage" class="muted-caption">{{ turn.inputImage.quality==='original'?'原图裁片':'预览裁片（本地原图缓存不可用）' }} · {{ turn.inputImage.width }} × {{ turn.inputImage.height }} 像素</Text>
       <CatalogueInputPreview v-if="turn.cataloguePreview" :info="turn.cataloguePreview" :run-id="turn.id" :available="turn.available" />
-      <Box v-if="turn.status === 'running'" class="harness-result-status" role="status" aria-live="polite"><Icon name="refresh" /><Text>{{ turn.designReview?'正在审阅整图…':'正在生成…' }} 已接收 {{ current ? harness.output.value.length : 0 }} 字符</Text></Box>
+      <Box v-if="turn.status === 'running'" class="harness-result-status" role="status" aria-live="polite"><Loading /><Text>{{ turn.designReview?'正在审阅整图…':'正在生成…' }} 已接收 {{ current ? harness.output.value.length : 0 }} 字符</Text></Box>
       <Text v-if="turn.status === 'cancelled'" role="status">运行已停止</Text>
       <Box v-if="current && turn.status === 'running' && harness.streamPreview.value" class="figure-review" aria-label="流式候选预览">
         <Text class="muted-caption">{{ harness.streamProgress.value }} · 生成中</Text>
         <FigureRenderer :figure="harness.streamPreview.value" />
       </Box>
       <Text v-if="current && harness.connection.value" class="muted-caption">{{ harness.connection.value }}</Text>
-      <Text v-if="turn.message && turn.status !== 'cancelled'" class="harness-answer">{{ turn.message }}</Text>
       <Text v-if="turn.textCheck" class="muted-caption">生成时文字检查：{{ turn.textCheck.total }} 项 · {{ turn.textCheck.engine }}</Text>
       <StyleAssetSummary v-if="turn.styleReference" :asset="turn.styleReference" /><CompositionPlanView v-if="turn.compositionRecord" :record="turn.compositionRecord" adoptable :disabled="harness.locked.value||harness.loading.value||!turn.available" @adopt="harness.adoptComposition(turn.id)" />
       <Text v-if="turn.adoptedComposition" class="muted-caption">依据方案：{{ turn.adoptedComposition.plan.title }}</Text>
@@ -106,6 +111,5 @@ const badge = computed(() => props.turn.status === 'running' ? props.turn.design
       <Text v-if="turn.chartData&&!harness.chartDataset.value&&(turn.status==='failed'||turn.status==='cancelled')" class="muted-caption">重新导入数据后可重试选图。</Text><Button v-if="!turn.refinement&&!turn.visualAudit&&(turn.status === 'failed' || turn.status === 'cancelled')" size="xs" :disabled="harness.locked.value || harness.loading.value || !!turn.chartData&&!harness.chartDataset.value" @click="turn.designReview?harness.prepareDesignReview(turn.content):emit('retry', turn.content,turn.task)"><Icon name="refresh" />{{ turn.designReview?'重新准备整图审阅':turn.intent==='find-components'?'重新准备看图检索':turn.task?'重新准备重建':turn.chartData?'基于当前数据重试':'基于当前画布重试' }}</Button>
       <Disclosure v-if="current && harness.activities.value.length"><DisclosureTrigger size="xs">运行活动（{{ harness.activities.value.length }}）</DisclosureTrigger><Text v-for="(activity,i) in harness.activities.value" :key="i" class="harness-activity">{{ activity }}</Text></Disclosure>
       <Disclosure v-if="current && harness.output.value"><DisclosureTrigger size="xs">模型原始输出</DisclosureTrigger><TextArea :value="harness.output.value" readonly rows="6" aria-label="模型原始输出" /></Disclosure>
-    </Article>
   </Box>
 </template>

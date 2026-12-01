@@ -3,7 +3,6 @@ import {readImageAsset} from '../../core/imageAsset'
 import {paperExamples,paperPrimitives,paperRobot} from '../../data/paperExamples'
 import {templateComponents} from '../../data/templateComponents'
 import {galleryPrimitives} from '../../data/galleryPrimitives'
-import {galleryBenchmarkSpecs} from '../../data/galleryBenchmarks'
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { Aside, Box, Text, Heading, TextField, Button, Select, Field } from '@fastrd/ui-vue'
 import { Icon } from '../ui'
@@ -58,7 +57,7 @@ const layers = computed(() => {
 
 <template>
   <Aside class="library-panel" aria-label="素材与图层" @dragend="editor.libraryDrag.clear">
-    <Box class="panel-title"><Heading>{{ editor.activePanel.value === 'gallery' ? '顶会图库' : editor.activePanel.value === 'components' ? '组件库' : editor.activePanel.value === 'icons' ? '图标' : editor.activePanel.value === 'palettes' ? '配色' : editor.activePanel.value === 'layers' ? '图层结构' : editor.activePanel.value === 'references' ? '参考图重绘' : '容器样式' }}</Heading><Text class="count-badge">{{ editor.activePanel.value === 'gallery' ? '3449' : editor.activePanel.value === 'components' ? seeds.length + diagramKinds.length + galleryParts.length + galleryBenchmarkSpecs.length + recipes.length + paperAssets.length : editor.activePanel.value === 'icons' ? materialIcons.length : editor.activePanel.value === 'palettes' ? colorPalettes.length : editor.activePanel.value === 'styles' ? '论文风格 + 手绘主题' : editor.activePanel.value === 'references' ? editor.figure.value.references.length : editor.nodeCount.value }}</Text></Box>
+    <Box class="panel-title"><Heading>{{ editor.activePanel.value === 'gallery' ? '顶会图库' : editor.activePanel.value === 'components' ? '组件库' : editor.activePanel.value === 'icons' ? '图标' : editor.activePanel.value === 'palettes' ? '配色' : editor.activePanel.value === 'layers' ? '图层结构' : editor.activePanel.value === 'references' ? '参考图重绘' : '容器样式' }}</Heading><Text v-if="!['components','styles'].includes(editor.activePanel.value)" class="count-badge">{{ editor.activePanel.value === 'gallery' ? '3449' : editor.activePanel.value === 'icons' ? materialIcons.length : editor.activePanel.value === 'palettes' ? colorPalettes.length : editor.activePanel.value === 'styles' ? '论文风格 + 手绘主题' : editor.activePanel.value === 'references' ? editor.figure.value.references.length : editor.nodeCount.value }}</Text></Box>
     <IconLibrary v-if="editor.activePanel.value === 'icons'" /><PaletteLibrary v-else-if="editor.activePanel.value === 'palettes'" />
     <PaperGallery v-else-if="editor.activePanel.value==='gallery'" />
     <ReferencePanel v-else-if="editor.activePanel.value === 'references'" />

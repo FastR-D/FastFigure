@@ -8,7 +8,7 @@ export async function generationProfile(client:HarnessClient,kind:HarnessKind,im
 export class ClientAdapter implements HarnessAdapter{
  private sessionId?:string;private active?:string
  constructor(readonly kind:HarnessKind,private client=generationClient()){}
- async status():Promise<HarnessStatus>{try{const p=await generationProfile(this.client,this.kind);return{kind:this.kind,state:'ready',version:`FastHarness v1 / ${p.version}`,message:`${p.name} · ${p.model}`,images:p.capabilities.images}}catch(e){return{kind:this.kind,state:'unavailable',message:(e as Error).message,images:false}}}
+ async status():Promise<HarnessStatus>{try{const p=await generationProfile(this.client,this.kind);const mcp='mcp' in p.capabilities&&p.capabilities.mcp===true;return{kind:this.kind,state:'ready',version:`FastHarness v1 / ${p.version}`,message:`${p.name} · ${p.model}${mcp?' · MCP':''}`,images:p.capabilities.images}}catch(e){return{kind:this.kind,state:'unavailable',message:(e as Error).message,images:false}}}
  async send(input:HarnessTurn){input.signal.throwIfAborted();const p=await generationProfile(this.client,this.kind);if(input.model&&input.model!==p.model)throw new Error(`模型由 Harness 统一管理：${p.model}`);this.sessionId??=(await this.client.createSession({app:'fastfigure',projectId:projectId(),profileId:p.id,title:'FastFigure 绘图'})).id
  let content=input.content;const images=(input.images??[]).map((image,i)=>{content=content.split(image.path).join(`附图 ${i+1}`);const match=/^data:(image\/(?:png|jpeg|webp|gif));base64,(.+)$/s.exec(image.dataUrl);if(!match)throw new Error('图片格式无效');return{mediaType:match[1] as 'image/png',base64:match[2]!}})
  const run=await this.client.start(this.sessionId,{content,images});this.active=run.id

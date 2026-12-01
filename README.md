@@ -16,7 +16,7 @@ pnpm dev
 
 前端开发地址为 `http://127.0.0.1:5179`，代理 Go API（5178）。`pnpm build` 生成 `dist/` 和 `bin/fastfigure`，生产通过 `bin/fastfigure` 同时提供页面和 API。产品入口、登录、管理台与部署说明见 [产品部署](docs/product-deployment.md)。
 
-FastUI 的 `@fastrd/ui-foundation`、`@fastrd/ui-vue` 精确锁定 `0.5.0`。Harness 使用 `@fastrd/harness-client`，由 Go 转发当前用户 FastCAS 凭据到 AgentHost；客户端源码来自 FastR-D/Fastharness，当前构建产物随 `third_party/` 一起固定版本。
+FastUI 的 `@fastrd/ui-foundation`、`@fastrd/ui-vue` 精确锁定 `0.5.0`。Harness 使用 `@fastrd/harness-client`，经 Go 产品服务连接本机 FastHarness 或使用当前用户的 FastCAS 凭据连接 AgentHost。客户端源码来自 FastR-D/Fastharness，当前构建产物随 `third_party/` 一起固定版本。
 
 ## 团队与云端协作
 
@@ -129,7 +129,7 @@ FastUI 的 `@fastrd/ui-foundation`、`@fastrd/ui-vue` 精确锁定 `0.5.0`。Har
 
 点击左侧“助手”Tab，与组件库、图库共用左侧栏，中央画布和右侧属性栏保持可用。参考 FastPPT，将会话切换放在顶部、对话和候选图放在中间、输入框固定在底部；模型设置在侧栏内展开。切换 Tab 会保留对话、草稿和正在运行的任务，关闭助手会回到此前的素材 Tab。
 
-选择 Codex 或 Claude，填写绘图要求后发送。默认使用云端 Harness profile 的模型配置，也可为两种 Harness 分别指定模型名称。当前工程、选中对象会作为本轮快照发送；勾选“附带当前参考图”会同时传递所选图片。可以让模型解释当前图、修改结构或提出新图，结果通过 FigureIR 校验后显示为候选图。
+选择 Codex 或 Claude，填写绘图要求后发送。执行环境的 Harness profile 决定可用模型。当前工程、选中对象会作为本轮快照发送。勾选“附带当前参考图”会同时传递所选图片。可以让模型解释当前图、修改结构或提出新图，结果通过 FigureIR 校验后显示为候选图。
 
 底部“选组件 / 选图库 / 选参考图”打开缩略图选择弹窗，确认后加入本轮附件，取消不改变已有选择。默认只附带显式选择的参考；“助手设置 → 素材检索”可开启自动推荐。自动模式匹配工作组件与内置配方，并可检索项目素材库，合并为至多 6 项；项目素材库支持整段名称优先和常用中英文别名，其他词在预算内覆盖首尾，目前是文字匹配，不是向量或图像语义检索，也不解析否定。发送前列表为候选，实际清单、词组与快照指纹记录在本轮详情，模型可以不使用，具体结构须核对。手动模式按所选内容发送。每轮冻结结构，运行中修改库不影响已发送任务；采用方案后沿用原清单。模型接收尺寸、节点别名和输入输出端口，程序展开结构与新 ID。内置配方可调允许参数，保存组件保留手工编辑。
 
@@ -145,11 +145,11 @@ FastUI 的 `@fastrd/ui-foundation`、`@fastrd/ui-vue` 精确锁定 `0.5.0`。Har
 
 “视觉审阅此分区”会把原图裁片和候选的实际渲染送入独立会话，返回问题位置、差异与建议。点击问题定位，可单独准备修复，或勾选多个可修复问题后“准备合并修复”。服务核对报告、受审候选与分区，发送时附带所选问题的完整证据，一次生成一个候选。修复后点击“复审修复分区”，使用新候选重新渲染双图；画布仍等待用户应用。文字报告会分别转录两图，候选转录与图元不一致时要求人工确认。报告可能漏检或误判，未发现问题也不代表自动验收通过。
 
-开发前端通过 Go 产品服务访问 `/api/projects/<id>/harness/*`。执行环境、模型和 profile 在云端 Harness 管理，权限由 FastCAS 与项目 RBAC 共同校验；网页不接收 CLI 路径或任意工作目录。
+开发前端通过 Go 产品服务访问 `/api/projects/<id>/harness/*`，权限由 FastCAS 与项目 RBAC 共同校验。本机模式默认连接 `http://127.0.0.1:4780/api/harness/v1`，同一用户启动时自动读取 FastHarness 凭据文件。先在同级 Fastharness 仓库运行 `bun run setup:mcp`、`bun start` 和 `bun run setup:local`，再在绘图助手选择 Codex 或 Claude。
 
-实现参考 FastPPT 的 Codex app-server 适配器与统一事件，以及 FastWrite 的 CLI 桥接、会话和运行服务。普通结构化绘图中，Codex 使用 stdio JSONL RPC 与只读沙箱；Claude 使用 `--safe-mode`、stream-json 和关闭工具的配置，保留现有登录方式。不提供命令审批界面、任意文件工具或 MCP 工具注册。独立图像草稿任务使用 Codex 原生图像工具，允许写入本轮临时目录，并关闭网络、Shell 和其他工具；不需要在网页配置 API Key。
+结构化绘图使用 FastHarness 审阅 profile，只提供清单注册的本地 MCP 工具。`mcp.catalog.json` 提供重建技能、结构图、参考资料和 Crossref 文献查询。独立图像草稿任务使用 Codex 原生图像工具，允许写入本轮临时目录。
 
-生成历史、素材快照和检索反馈写入当前项目的 PostgreSQL 记录。Harness 会话与运行由云端服务执行并绑定项目；图形编译、预览和采用校验在浏览器完成。项目与协作 API 需要产品会话并验证同源写入，生产需同时发布 Go 二进制与静态前端。
+生成历史、素材快照和检索反馈写入当前项目的 PostgreSQL 记录。Harness 会话和运行均绑定项目。图形编译、预览和采用校验在浏览器完成。项目与协作 API 需要产品会话并验证同源写入，生产需同时发布 Go 二进制与静态前端。
 
 协议与运行边界见 [Harness 接入说明](docs/development/harness.md)。
 

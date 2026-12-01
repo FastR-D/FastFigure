@@ -25,6 +25,10 @@
     "dev:server": "go run ./cmd/fastfigure"
   },
   "dependencies": {
+    "@assistant-ui/core": "0.3.38",
+    "@assistant-ui/store": "0.3.25",
+    "@assistant-ui/tap": "0.9.27",
+    "@assistant-ui/vue": "0.0.8",
     "@fastrd/harness-client": "file:third_party/fastrd-harness-client-1.0.1.tgz",
     "@fastrd/harness-transport": "0.1.2",
     "@fastrd/ui-foundation": "0.5.0",
@@ -39,6 +43,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.6",
+    "@types/react": "19.2.8",
     "@vitejs/plugin-vue": "^6.0.11",
     "@xmldom/xmldom": "^0.9.12",
     "eslint": "^10.14.0",

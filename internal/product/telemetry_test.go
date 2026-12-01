@@ -384,6 +384,7 @@ func TestTelemetryAuthenticatedFlows(t *testing.T) {
 	}))
 	defer upstream.Close()
 	a.harness, _ = url.Parse(upstream.URL)
+	t.Setenv("FASTFIGURE_HARNESS_TOKEN", "figure-fixture-token")
 	if _, err := a.DB.Exec(`INSERT INTO product_harness_resources(id,project_id,kind) VALUES('session-1',$1,'sessions')`, id); err != nil {
 		t.Fatal(err)
 	}

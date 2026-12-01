@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import {Box, Button, Link, Main, Text} from '@fastrd/ui-vue'
+import {Alert, Box, Button, Card, CardBody, CardFooter, Main, Text} from '@fastrd/ui-vue'
 import {defineAsyncComponent,onMounted,onUnmounted,ref,shallowRef,type Component} from 'vue'
+import ActionLink from './components/ui/ActionLink.vue'
 import Portal from './product/Portal.vue'
 import {startActivityTracking} from './product/activity-tracker'
 import {reportActivity} from './product/telemetry'
 let stopActivity:(()=>void)|undefined
 onMounted(()=>{
-  if(!workspace) void productAPI<ProductUser>('/api/session').then(user=>{activeUser.value=user}).catch(()=>{})
   stopActivity=startActivityTracking({context:()=>activeUser.value?{identity:activeUser.value.id,module:location.pathname==='/workspace'?'canvas':'portal',resourceId:activeProject.value?.id}:null,report:delta=>reportActivity(delta.module,'active_seconds',delta.value,delta.resource_id||'')})})
 onUnmounted(()=>stopActivity?.())
 import AccessRequestView from './product/AccessRequestView.vue'
@@ -46,5 +46,4 @@ function retry(){location.reload()}
 window.addEventListener('storage',identityChanged)
 onUnmounted(()=>window.removeEventListener('storage',identityChanged))
 </script>
-<template><Box v-if="themePreference.error.value" class="cloud-conflict" role="status"><Text>{{ themePreference.error.value }}</Text><Button @click="themePreference.retry">重新加载主题偏好</Button></Box><SharedFigureView v-if="sharedToken" :token="sharedToken" /><AccessRequestView v-else-if="requestedProject||denied" :project-id="requestedProject||activeAccess?.projectId||''" /><template v-else-if="workspace"><template v-if="ready"><Box v-if="historyPersistenceError" class="product-error" role="alert">{{ historyPersistenceError }}</Box><component :is="Workspace" /></template><Main v-else class="product-loading" :aria-busy="!error"><Text as="p" :role="error?'alert':'status'">{{ error||'正在加载项目与绘图工作台…' }}</Text><Link v-if="loginNeeded" :href="workspaceLogin">通过 FastCAS 登录</Link><Button v-if="error" @click="retry">重新加载</Button><Link href="/panel">返回管理台</Link></Main></template><Portal v-else name="FastFigure" kind="figure" description="为论文、研究汇报与科学交流创建图件。从想法到可编辑的图形，让结构、证据和表达清晰可见。" /></template>
-<style>.product-loading{padding:60px;font-family:var(--fastui-font);color:var(--fastui-text);background:var(--fastui-page);min-height:100dvh}.product-loading button{margin-right:16px}</style>
+<template><Box v-if="themePreference.error.value" class="cloud-conflict" role="status"><Text>{{ themePreference.error.value }}</Text><Button @click="themePreference.retry">重新加载主题偏好</Button></Box><SharedFigureView v-if="sharedToken" :token="sharedToken" /><AccessRequestView v-else-if="requestedProject||denied" :project-id="requestedProject||activeAccess?.projectId||''" /><template v-else-if="workspace"><template v-if="ready"><Box v-if="historyPersistenceError" class="product-error" role="alert">{{ historyPersistenceError }}</Box><component :is="Workspace" /></template><Main v-else class="product-request-page" :aria-busy="!error"><Card class="product-request-card"><CardBody><Alert v-if="error" tone="danger">{{ error }}</Alert><Text v-else role="status">正在加载项目与绘图工作台…</Text></CardBody><CardFooter><ActionLink v-if="loginNeeded" variant="primary" :href="workspaceLogin">通过 FastCAS 登录</ActionLink><Button v-else-if="error" variant="primary" @click="retry">重新加载</Button><ActionLink href="/panel" variant="quiet">返回管理台</ActionLink></CardFooter></Card></Main></template><Portal v-else name="FastFigure" kind="figure" description="为论文、研究汇报与科学交流创建图件。从想法到可编辑的图形，让结构、证据和表达清晰可见。" /></template>

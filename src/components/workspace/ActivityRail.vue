@@ -5,7 +5,7 @@ import { useEditor } from '../../composables/useEditor'
 import {useCollaboration} from '../../composables/useCollaboration'
 const collaboration=useCollaboration()
 const editor = useEditor()
-const items = [{ id: 'components', icon: 'grid', label: '组件' }, { id: 'icons', icon: 'creation', label: '图标' }, { id: 'palettes', icon: 'palette', label: '配色' }, { id: 'gallery', icon: 'book', label: '图库' }, { id: 'references', icon: 'image', label: '参考图' }, { id: 'layers', icon: 'layers', label: '图层' }, { id: 'styles', icon: 'theme', label: '样式' }, { id: 'assistant', icon: 'chat', label: '助手' },{id:'collaboration',icon:'chat',label:'协作'}] as const
+const items = [{ id: 'components', icon: 'grid', label: '组件' }, { id: 'icons', icon: 'creation', label: '图标' }, { id: 'palettes', icon: 'palette', label: '配色' }, { id: 'gallery', icon: 'book', label: '图库' }, { id: 'references', icon: 'image', label: '参考图' }, { id: 'layers', icon: 'layers', label: '图层' }, { id: 'styles', icon: 'theme', label: '样式' }, { id: 'assistant', icon: 'chat', label: '助手' },{id:'collaboration',icon:'users',label:'协作'}] as const
 function select(id: typeof items[number]['id']) {
   editor.leftPanelOpen.value=editor.activePanel.value!==id||!editor.leftPanelOpen.value
   if (id === 'assistant') { editor.openAssistant(); return }

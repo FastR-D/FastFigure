@@ -16,6 +16,7 @@ const paths: Record<string, string> = {
   image: 'M3 3h18v18H3zM3 17l6-7 5 5 3-3 4 5M17 7h.01',
   moon: 'M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11Z',
   sun: 'M12 3V1M12 23v-2M3 12H1M23 12h-2M5 5 3 3M21 21l-2-2M5 19l-2 2M21 3l-2 2M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z',
+  users: 'M16 21v-2a6 6 0 0 0-12 0v2M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M20 21v-2a6 6 0 0 0-3-5M18 3a4 4 0 0 1 0 8',
   chat: 'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z M7 9h10M7 13h7',
   files: 'M9 3h7l4 4v13H8V3h1Zm7 0v5h4M4 7v14M11 12h6M11 16h6',
   grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',

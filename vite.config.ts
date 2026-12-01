@@ -14,4 +14,9 @@ function compactPalettes():Plugin{
   return {code:`const strings=${JSON.stringify(strings)},fields=${JSON.stringify(fields)},rows=${JSON.stringify(rows)};export default {version:${catalogue.version},sources:${JSON.stringify(catalogue.sources)},entries:rows.map(row=>Object.fromEntries(fields.map((field,i)=>[field,Array.isArray(row[i])?row[i].map(n=>strings[n]):strings[row[i]]])))};`,map:null}
  }}
 }
-export default defineConfig({plugins:[vue(),compactPalettes()],server:{strictPort:true,proxy:{'/api':{target:'http://127.0.0.1:5178'}}},build:{rolldownOptions:{output:{codeSplitting:{groups:[{name:'palette-catalogue',test:/materials\/palettes\.json$/}]}}}}})
+// assistant-ui shares its runtime with React; the standalone shim replaces React's hooks so no React ships.
+export const assistantReactShim=[
+ {find:/^react\/compiler-runtime$/,replacement:'@assistant-ui/tap/standalone-shim/compiler-runtime'},
+ {find:/^react$/,replacement:'@assistant-ui/tap/standalone-shim'},
+]
+export default defineConfig({plugins:[vue(),compactPalettes()],resolve:{alias:assistantReactShim},server:{strictPort:true,proxy:{'/api':{target:'http://127.0.0.1:5178'}}},build:{rolldownOptions:{output:{codeSplitting:{groups:[{name:'palette-catalogue',test:/materials\/palettes\.json$/}]}}}}})

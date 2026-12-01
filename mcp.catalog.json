@@ -1,0 +1,11 @@
+{
+  "name": "FastFigure reference catalog",
+  "publications": true,
+  "entries": [
+    { "id": "structure-reconstruction", "kind": "skill", "title": "Reconstruct a reference figure", "summary": "Rebuild a reference image from independent editable text, shapes and paths", "path": "docs/development/reconstruction.md" },
+    { "id": "structural-figures", "kind": "skill", "title": "Build a structural figure", "summary": "Select a structural recipe for encoder-decoder, architecture, process and relational diagrams", "path": "docs/development/structural-figures.md" },
+    { "id": "reference-ecosystem", "kind": "reference", "title": "Reusable reference resources", "summary": "Reference figures, upstream materials, licensing and fixed source snapshots", "path": "docs/development/reference-ecosystem.md" },
+    { "id": "reference-images", "kind": "reference", "title": "Use multiple reference images", "summary": "Keep the sources and distinguish style, composition and structure", "path": "docs/development/multiple-references.md" },
+    { "id": "component-image-search", "kind": "reference", "title": "Search for visual components", "summary": "Search for reusable drawing components and preserve the original crop", "path": "docs/development/component-image-search.md" }
+  ]
+}
