@@ -4,6 +4,10 @@ import {exportSvg,exportPublicationSvg} from './svg'
 import {exportSelection} from './exportOptions'
 import {pngSize,exportPng,copySvg,copyPng,printVectorPdf} from './export'
 import {rasterizeFigure} from './figureRaster'
+// Vitest stubs CSS modules. Use the same local font declarations as the print window.
+vi.mock('../styles/fonts.css?raw',async()=>({
+  default:(await import('node:fs')).readFileSync(new URL('../styles/fonts.css',import.meta.url),'utf8'),
+}))
 function fixture(){const doc=createBlank();doc.containers[0]!.visual={fill:'none',stroke:'none'};doc.containers[0]!.titleDetached=true;doc.nodes=[{id:'a',parentId:'stage',kind:'rectangle' as const,label:'Selected',x:100,y:200,width:100,height:60},{id:'b',parentId:'stage',kind:'rectangle' as const,label:'Other',x:400,y:200,width:100,height:60}];doc.edges=[{id:'e',source:'a',target:'b',sourcePort:'right',targetPort:'left'}];return doc}
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals()})
 describe('professional export',()=>{
@@ -65,6 +69,7 @@ describe('professional export',()=>{
     const sized=fixture()
     sized.publication={version:1,widthMm:90,minFontPt:8,minStrokePt:.25,showTitle:false}
     await printVectorPdf(sized)
+    expect(write.mock.calls.at(-1)![0]).toMatch(/@font-face\s*\{[^}]*MiSans/)
     expect(write.mock.calls.at(-1)![0]).toContain('@page{size:90mm 55.8mm;margin:0}')
     expect(write.mock.calls.at(-1)![0]).not.toContain('<metadata')
     vi.stubGlobal('window',{open:()=>null});expect(()=>printVectorPdf(fixture())).toThrow('打印窗口')
