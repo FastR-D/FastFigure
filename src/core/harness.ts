@@ -23,6 +23,7 @@ import { z } from 'zod'
 import { referenceSelectionSchema,referenceInputInfoSchema,referenceUseSchema,referenceNotesSchema,selectedReferenceInputs,referenceInputPrompt,resolveReferenceNotes,mergeReferenceUses,type ReferenceInputInfo,type ReferenceUse } from './referenceInputs.ts'
 import { clone, figureDocumentSchema, parseDocument, rootContainer, type FigureDocument } from './model.ts'
 import { catalogueSchema, componentInstanceSchema, componentUseSchema, composeCatalogue, describeCatalogue, instanceLinkSchema, type CatalogueEntry, type ComponentUse } from './catalogue.ts'
+import {researchMatches} from '../data/researchIcons.ts'
 import { colorPalettes,defaultPaletteId, fontFamilies, materialIcons, paletteById } from '../data/materials.ts'
 import { nodeStructure, structurePresets } from './structures.ts'
 import { reconstructionTaskSchema, reconstructionImageSchema, reconstructionImageInfoSchema } from './reconstructionContract.ts'
@@ -282,6 +283,7 @@ export function harnessPrompt(input: HarnessRunInput,manifest?:ReferenceInputInf
     figureDesign:scientificFigureDesign,paperStyle:{guide:paperDesignGuide,visualRoles:visualRoleLabels,textRoles:textRoleLabels},
     structures:structurePresets.map(p=>({type:p.type,name:p.name,labels:p.labels,note:p.note,recommendedWidth:184,recommendedHeight:p.height})),
     themes:[...paperThemes,...figureThemes].map(({id,name,designSystem,paperTheme,preset,sketchStyle,roughness,paletteId,fontFamily,fontRoles,surface,guide})=>({id,name,designSystem,paperTheme,preset,sketchStyle,roughness,paletteId,fontFamily,fontRoles,surface,guide})),
+    moduleSuggestions:researchMatches(input.content).modules,
     fonts: [...new Set([...fontFamilies,...input.figure.nodes.flatMap(n=>n.textStyle?.family?[n.textStyle.family]:[]),...input.catalogue.flatMap(c=>c.kind==='asset'?c.asset.figure.nodes.flatMap(n=>n.textStyle?.family?[n.textStyle.family]:[]):[])])], icons: materialIcons.map(i=>({id:i.id,name:i.name,category:i.category})),
     palettes: [...new Set(paletteIds)].flatMap(id=>{const p=paletteById.get(id);return p?[{id:p.id,name:p.title,colors:p.colors}]:[]}),
     ...((chartAssets.some(asset=>rootContainer(asset.figure).dataChart?.spec.kind==='heatmap')||input.figure.containers.some(container=>container.dataChart?.spec.kind==='heatmap'))?{heatmapScales:heatmapPalettes.map(p=>({id:p.id,name:p.title,mode:p.mode,colors:p.colors}))}:{}),
