@@ -45,6 +45,15 @@ describe('assistant edit boundaries',()=>{
     expect(()=>parseHarnessResponse(JSON.stringify({message:'Done',figure:next}),doc,[],[],undefined,false,undefined,ids)).toThrow('选区外')
     expect(doc).toEqual(before)
   })
+  it('keeps a legacy project folder when absent from a full response and rejects a scoped rename',()=>{
+    const original=createExample(),candidate=clone(original)
+    original.folder='Methods'
+    candidate.nodes[1]!.label='Revised'
+    const propose=()=>parseHarnessResponse(JSON.stringify({message:'Done',figure:candidate}),original,[],[],undefined,false,undefined,['encoder'])
+    expect(propose().figure?.folder).toBe('Methods')
+    candidate.folder='Other'
+    expect(propose).toThrow('全局')
+  })
   it('permits child additions and internal links, prevents escaping a parent or rewiring a boundary',()=>{
     const doc=nested()
     const updated=patch(doc,[{op:'add-node',node:{id:'c',parentId:'panel',label:'Projection'}},{op:'connect',edge:{id:'bc',source:'b',target:'c'}}],['panel'])

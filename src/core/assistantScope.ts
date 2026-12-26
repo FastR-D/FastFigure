@@ -63,7 +63,7 @@ export function assertAssistantEdit(before: FigureDocument, after: FigureDocumen
   const locks = objects.filter(o => o.locked)
   if (!ids && !locks.length) return
   if (ids && !validEditSelection(before, ids)) throw new Error('选区为空、已失效或已锁定，请重新选择')
-  for (const key of ['canvas', 'style', 'title', 'publication', 'references'] as const) {
+  for (const key of ['canvas', 'style', 'title', 'folder', 'publication', 'references'] as const) {
     if (!sameFigureValue(before[key], after[key])) throw new Error('选区或锁定对象受保护，不能修改工程全局设置与参考图')
   }
   const locked = new Set(locks.flatMap(o => [o.id, ...ancestors(before, o.id)]))

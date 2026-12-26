@@ -196,6 +196,7 @@ function compileHarnessResponse(text: string, original: FigureDocument, catalogu
   }
   const referenceUses=mergeReferenceUses(original.referenceUses,referenceUse)
   const candidate = { ...parsed.data.figure, references: clone(original.references),...(original.publication?{publication:clone(original.publication)}:{}),...(referenceUses?{referenceUses}:{}),...(original.compositionPlans?{compositionPlans:clone(original.compositionPlans)}:{}),...(original.styleUses?{styleUses:clone(original.styleUses)}:{}),...(original.imageDrafts?{imageDrafts:clone(original.imageDrafts)}:{}) }
+  if (!candidate.folder && original.folder) candidate.folder = original.folder
   if (original.canvas.titleHidden) candidate.canvas.titleHidden = true
   else delete candidate.canvas.titleHidden
   if (!candidate.style.paletteId && original.style.paletteId) candidate.style.paletteId = original.style.paletteId
