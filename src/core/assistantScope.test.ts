@@ -65,6 +65,17 @@ describe('assistant edit boundaries',()=>{
     expect(()=>patch(doc,[change('b')])).toThrow('锁定')
     expect(()=>patch(doc,[{op:'add-node',node:{id:'c',parentId:'panel',label:'Hidden edit'}}])).toThrow('锁定')
   })
+  it('leaves all non-target objects untouched across three successive revisions',()=>{
+    let doc=createExample()
+    doc.nodes.find(n=>n.id==='retriever')!.locked=true
+    const outside=(d:FigureDocument)=>({...d,nodes:d.nodes.filter(n=>n.id!=='encoder')})
+    const baseline=clone(outside(doc))
+    for(const label of ['Encoder A','Encoder B','Revised encoder']){
+      doc=patch(doc,[{op:'update-node',id:'encoder',changes:{label}}],['encoder'])
+      expect(doc.nodes.find(n=>n.id==='encoder')!.label).toBe(label)
+      expect(outside(doc)).toEqual(baseline)
+    }
+  })
   it('never exposes an out-of-scope batch as a streaming preview',()=>{
     const doc=createExample(),stream=new FigurePatchStream(doc,undefined,['input'])
     const push=(value:unknown)=>stream.push(JSON.stringify(value)+'\n')

@@ -560,6 +560,7 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
   function requestSelectionEdit() {
     if(!writable.value)return
     assistantEditIds.value=[...selectedIds.value]
+    leftPanelOpen.value=true
     openAssistant()
   }
   function openAssistant() {if(!writable.value)return;

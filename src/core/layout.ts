@@ -1,3 +1,4 @@
+import { assertAssistantEdit } from './assistantScope'
 import { clone, parseDocument, type FigureDocument, type Port } from './model'
 import { ancestors, childrenOf, layoutContentBounds, findObject, translateSubtree, type FigureObject } from './geometry'
 
@@ -175,7 +176,9 @@ export function layoutContainer(input: FigureDocument, containerId: string, opti
         return previous.width === c.width && previous.height === c.height ? [] : [{ id: c.id, title: c.title, before: { width: previous.width, height: previous.height }, after: { width: c.width, height: c.height } }]
       })
       const target = levels.at(-1)!
-      return { document: parseDocument(doc), width: target.width, height: target.height, count: levels.reduce((n, level) => n + level.count, 0),
+      const document = parseDocument(doc)
+      assertAssistantEdit(input, document)
+      return { document, width: target.width, height: target.height, count: levels.reduce((n, level) => n + level.count, 0),
         gap: Math.min(...levels.map(l => l.gap)), maxGap: Math.max(...levels.map(l => l.gap)), levels, resized }
     } catch (error) {
       // An outer fit may require compacting several inner levels; retry the whole subtree at a smaller gap.
