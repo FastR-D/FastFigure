@@ -106,6 +106,7 @@ function track(event: PointerEvent, move: (point: DOMPoint, start: DOMPoint,even
 function startDrag(id: string, event: PointerEvent, underlay?: string) {
   if (event.button !== 0 || cancelActive) return
   if(subtreeLocked(figure.value,id)){editor.select(underlay??id,event.shiftKey);return}
+  const previousSelection=underlay&&event.shiftKey?[...selectedIds.value]:undefined
   const wasConnecting = connectMode.value,wasSelected=selectedIds.value.includes(id)
   if (wasConnecting || !selectedIds.value.includes(id)) editor.select(id, event.shiftKey)
   if (wasConnecting || !editor.writable.value) return
@@ -133,7 +134,15 @@ function startDrag(id: string, event: PointerEvent, underlay?: string) {
     hud.value=`${Math.round(actual.x)}, ${Math.round(actual.y)}${delta.axis==='x'?' · 水平锁定':delta.axis==='y'?' · 垂直锁定':''}${duplicate?' · 复制':''}`
     spacingGuides.value=snapped.spacingGuides.filter(g=>!delta.axis||g.axis===delta.axis)
     guides.value=Math.abs(actual.x-snapped.x)<.01&&Math.abs(actual.y-snapped.y)<.01?snapped.guides.filter(g=>!delta.axis||g.axis===delta.axis):[]
-  },()=>{guides.value=[];spacingGuides.value=[];dragging.value=false;hud.value='';editor.endDrag(moved?dropTargetId.value:undefined);dropTargetId.value='';if(!moved&&underlay)editor.select(underlay,event.shiftKey);else if(!moved&&event.shiftKey&&wasSelected)editor.select(id,true)},()=>{guides.value=[];spacingGuides.value=[];dragging.value=false;hud.value='';dropTargetId.value='';editor.cancelDrag()})
+  },()=>{
+    guides.value=[];spacingGuides.value=[];dragging.value=false;hud.value=''
+    editor.endDrag(moved?dropTargetId.value:undefined);dropTargetId.value=''
+    if(!moved&&underlay){
+      // Apply Shift once, against the selection before pointer-down on the covering mark.
+      if(previousSelection)selectedIds.value=previousSelection
+      editor.select(underlay,event.shiftKey)
+    }else if(!moved&&event.shiftKey&&wasSelected)editor.select(id,true)
+  },()=>{guides.value=[];spacingGuides.value=[];dragging.value=false;hud.value='';dropTargetId.value='';editor.cancelDrag()})
 }
 function startResize(event: PointerEvent,direction='se') {
   if(!editor.writable.value||event.button!==0||cancelActive)return

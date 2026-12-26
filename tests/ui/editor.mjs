@@ -205,7 +205,15 @@ export async function checkEditor({ page, results, saveProject, undo, choose, pa
     const pointBox=await pointHandle.boundingBox(),resizeBoxes=await canvas.locator(`[data-resize-handle="${point.id}"]`).evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON())),cx=pointBox.x+pointBox.width/2,cy=pointBox.y+pointBox.height/2;
     assert.equal(resizeBoxes.length,8);assert.equal(await canvas.locator(`[data-port-owner="${point.id}"]`).count(),0);for(const resizeBox of resizeBoxes)assert(!(cx>=resizeBox.x&&cx<=resizeBox.x+resizeBox.width&&cy>=resizeBox.y&&cy<=resizeBox.y+resizeBox.height));
     await page.mouse.move(cx,cy);await page.mouse.down();await page.mouse.move(cx+8,cy+3,{steps:3});await page.mouse.up();const movedPoint=await saveProject(),moved=movedPoint.nodes.find(n=>n.id===point.id);assert(moved.x>point.x);assert.equal(moved.width,point.width);assert.equal(moved.height,point.height);assert.deepEqual(movedPoint.containers,restyled.containers);await undo();assert.deepEqual(await saveProject(),restyled);
-    await rootHandle.press('Enter');const center=await pointHandle.boundingBox();await page.keyboard.down('Alt');await page.mouse.click(center.x+center.width/2,center.y+center.height/2);await page.keyboard.up('Alt');assert(await canvas.locator('[data-path-point]').count()>0);assert.deepEqual(await saveProject(),restyled);
+    for(const additive of [false,true]){
+        await rootHandle.press('Enter');
+        if(additive)await page.keyboard.down('Shift');
+        await page.keyboard.down('Alt');await clickPoint();await page.keyboard.up('Alt');
+        if(additive)await page.keyboard.up('Shift');
+        assert(await canvas.locator('[data-path-point]').count()>0);
+        assert.equal(await inspector.getByText('多选',{exact:true}).count(),0,'Only the underlying path should be selected');
+        assert.deepEqual(await saveProject(),restyled);
+    }
     await rootHandle.press('Enter');await clickPoint();const fill=page.getByRole('textbox',{name:'填充色',exact:true});await fill.fill('#ff0000');await fill.press('Tab');await saveProject();
     await canvas.locator('[data-shared-legend-warning]').waitFor();for(const node of local)assert.equal(await canvas.locator(`[data-object-id="${node.id}"]`).count(),1);assert.equal(await canvas.locator(`[data-object-id="${records[0].labelId}"]`).count(),0);
     await undo();assert.equal(await canvas.locator('[data-shared-legend-warning]').count(),0);for(const node of local)assert.equal(await canvas.locator(`[data-object-id="${node.id}"]`).count(),0);
