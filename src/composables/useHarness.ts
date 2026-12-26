@@ -1,3 +1,4 @@
+import {assertAssistantEdit,validEditSelection} from '../core/assistantScope'
 import {syncCloudPreference} from './syncCloudPreference'
 import {privateCache} from '../core/privateCache'
 import {figureFetch,FigureEvents} from '../generation/api'
@@ -143,6 +144,8 @@ export function createHarness(editor: Editor,transport={fetch:figureFetch,events
     if (event.sequence !== lastSequence + 1) throw new Error('事件流不连续，请重新选择此会话恢复运行记录')
     const previewBase=streamPreview.value??reviewBase.value
     const resolvedPreview=event.type==='proposal.preview'&&event.previewDelta&&previewBase?applyFigurePreviewDelta(previewBase,event.previewDelta):null
+    const candidate=resolvedPreview??event.proposal
+    if(reviewBaseline.value&&candidate)assertAssistantEdit(reviewBaseline.value,candidate,currentTurn.value?.editIds)
     lastSequence = event.sequence
     if (event.type === 'run.started') runStatus.value = 'running'
     if (event.type === 'assistant.delta') output.value = (output.value + (event.text ?? '')).slice(-300_000)
@@ -325,6 +328,11 @@ export function createHarness(editor: Editor,transport={fetch:figureFetch,events
   }
   async function send(findComponents=false) {
     if (locked.value || loading.value || !draft.value.trim()) return
+    const editIds=editor.assistantEditIds.value
+    if(editIds.length){
+      if(intent.value!=='draw'||reconstructionTask.value||editor.assistantDataset.value||adoptedComposition.value||editor.assistantStyle.value||refinementFrom.value){error.value='仅改选区限直接绘图，请移除其他任务或解除选区限制';return}
+      if(!validEditSelection(editor.figure.value,editIds)){error.value='原选区已失效或已锁定，请重新选择对象';return}
+    }
     if(intent.value==='design-review')return sendDesignReview()
     const editingRecipes=intent.value==='edit-recipes'
     if(editingRecipes&&!recipeUpdateTargets(editor.figure.value).length){error.value='当前图件没有可调整的原生组合，请先从参数化组合插入';return}
@@ -335,7 +343,7 @@ export function createHarness(editor: Editor,transport={fetch:figureFetch,events
     if(editor.assistantStyle.value&&(editor.assistantDataset.value||reconstructionTask.value)){error.value='风格素材仅用于普通绘图和方案规划，请先移除或切换任务';return}
     if((intent.value==='plan'||adoptedComposition.value)&&(reconstructionTask.value||editor.assistantDataset.value)){error.value='绘图方案不能与数据附件或重建任务混用，请先清除方案或返回直接绘图';return}
     if(adoptedComposition.value&&intent.value==='plan'){error.value='请先清除已采用方案，再规划新方案';return}
-    if (!editingRecipes&&!adoptedComposition.value&&!reconstructionTask.value&&!editor.assistantDataset.value&&catalogueMode.value === 'selected' && !referenceComponents.value.length) { error.value = '请至少选择一个参考组件，或切换为不使用组件'; return }
+    if (!editIds.length&&!editingRecipes&&!adoptedComposition.value&&!reconstructionTask.value&&!editor.assistantDataset.value&&catalogueMode.value === 'selected' && !referenceComponents.value.length) { error.value = '请至少选择一个参考组件，或切换为不使用组件'; return }
     const chartData=editor.assistantDataset.value?clone(chartDatasetSchema.parse(editor.assistantDataset.value)):undefined
     const refinement=refinementFrom.value
     if(refinementStale.value){error.value='准备修复后画布已变化，请返回当前画布重新生成';return}
@@ -345,15 +353,15 @@ export function createHarness(editor: Editor,transport={fetch:figureFetch,events
     try{selectedReferenceInputs({figure,referenceInputs,chartData})}catch(e){error.value=(e as Error).message;return}
     if((referenceInputs.length||adoptedComposition.value?.record.references.length)&&status.value&&!status.value.images){error.value='当前 Harness 不支持图片，请移除参考图或切换模型入口';return}
     if(task){try{referenceId=referenceForReconstruction(figure,task).id;if(status.value&&!status.value.images)throw new Error('当前 Harness 不支持图片，请切换到支持图片的模型入口')}catch(e){error.value=(e as Error).message;return}}
-    const entries = editingRecipes||findComponents?[]:adoptedComponentSearch.value?clone(adoptedComponentSearch.value.catalogue):task?task.kind==='reconstruct'&&reuseReconstructionComponents.value?clone(referenceComponents.value.map(item=>item.entry)):[]:chartData||adoptedComposition.value?[]:clone(referenceComponents.value.map(item=>item.entry))
+    const entries = editIds.length||editingRecipes||findComponents?[]:adoptedComponentSearch.value?clone(adoptedComponentSearch.value.catalogue):task?task.kind==='reconstruct'&&reuseReconstructionComponents.value?clone(referenceComponents.value.map(item=>item.entry)):[]:chartData||adoptedComposition.value?[]:clone(referenceComponents.value.map(item=>item.entry))
     if(!findComponents&&task?.kind==='reconstruct'&&reuseReconstructionComponents.value&&!entries.length){error.value='开启素材辅助重建后，请选择至少一个组件或关闭此选项';return}
     let inputImage,cataloguePreview
     if(task){preparingImage.value=true;try{inputImage=!findComponents&&adoptedComponentSearch.value?clone(adoptedComponentSearch.value.inputImage):await prepareReconstructionImage(figure,task);if(entries.length)cataloguePreview=await prepareCataloguePreview(entries)}catch(e){error.value=(e as Error).message;return}finally{preparingImage.value=false}
       if(disposed)return
       if(JSON.stringify(editor.figure.value)!==JSON.stringify(canvasBaseline)){error.value='准备原图与组件图谱期间画布已变化，请重新发送';return}
     }
-    const searchLibrary=!editingRecipes&&librarySearch.value&&catalogueMode.value==='auto'&&!task&&!chartData&&!adoptedComposition.value&&!refinement
-    const payload = {librarySearch:searchLibrary,libraryReview:searchLibrary&&libraryReview.value,content, figure, catalogue: adoptedComponentSearch.value&&!findComponents?[]:entries,...(!findComponents&&adoptedComponentSearch.value?{componentSearchRunId:adoptedComponentSearch.value.runId}:{}),...(cataloguePreview?{cataloguePreview}:{}),...(editor.assistantStyle.value&&!adoptedComposition.value?{styleReference:clone(editor.assistantStyle.value)}:{}), selectedIds: refinement?[]:[...editor.selectedIds.value],...(findComponents?{intent:'find-components'}:intent.value==='plan'||editingRecipes?{intent:intent.value}:{}),...(adoptedComposition.value?{compositionPlanRunId:adoptedComposition.value.record.runId}:{}),...(chartData?{chartData}:{}),...(refinement?{refineFromRunId:refinement.runId}:{}),...(auditRepairSelection.value?{auditRepair:clone(auditRepairSelection.value)}:{}), ...(task?{task,inputImage}:{}),...(model.value.trim() ? { model: model.value.trim() } : {}), ...(referenceId ? { referenceId } : {}),...(referenceInputs.length?{referenceInputs}:{}) }
+    const searchLibrary=!editIds.length&&!editingRecipes&&librarySearch.value&&catalogueMode.value==='auto'&&!task&&!chartData&&!adoptedComposition.value&&!refinement
+    const payload = {librarySearch:searchLibrary,libraryReview:searchLibrary&&libraryReview.value,content, figure, catalogue: adoptedComponentSearch.value&&!findComponents?[]:entries,...(!findComponents&&adoptedComponentSearch.value?{componentSearchRunId:adoptedComponentSearch.value.runId}:{}),...(cataloguePreview?{cataloguePreview}:{}),...(editor.assistantStyle.value&&!adoptedComposition.value?{styleReference:clone(editor.assistantStyle.value)}:{}), selectedIds:editIds.length?[...editIds]:refinement?[]:[...editor.selectedIds.value],...(editIds.length?{selectionOnly:true}:{}),...(findComponents?{intent:'find-components'}:intent.value==='plan'||editingRecipes?{intent:intent.value}:{}),...(adoptedComposition.value?{compositionPlanRunId:adoptedComposition.value.record.runId}:{}),...(chartData?{chartData}:{}),...(refinement?{refineFromRunId:refinement.runId}:{}),...(auditRepairSelection.value?{auditRepair:clone(auditRepairSelection.value)}:{}), ...(task?{task,inputImage}:{}),...(model.value.trim() ? { model: model.value.trim() } : {}), ...(referenceId ? { referenceId } : {}),...(referenceInputs.length?{referenceInputs}:{}) }
     if (new TextEncoder().encode(JSON.stringify(payload)).length > 1_990_000) { error.value = '本次参考内容超过 2 MB，请减少所选组件或参考图片后再发送'; return }
     if (!selectedSession.value) await newSession()
     if (!selectedSession.value) return
@@ -361,6 +369,8 @@ export function createHarness(editor: Editor,transport={fetch:figureFetch,events
     try {
       const started = z.object({ id: z.uuid(), sessionId: z.uuid(),summary:harnessTurnSchema }).parse(await api('/runs', { ...payload, sessionId: selectedSessionId.value }))
       if(started.sessionId!==selectedSessionId.value||started.summary.id!==started.id||started.summary.sessionId!==started.sessionId)throw new Error('运行与当前会话不匹配')
+      if(editIds.length)started.summary.editIds=[...editIds]
+      if(editIds===editor.assistantEditIds.value)editor.assistantEditIds.value=[]
       runId.value = started.id; runStatus.value = 'running'; selectedSession.value.lastRunId = started.id; draft.value = '';adoptedComponentSearch.value=null;refinementFrom.value=null;reconstructionTask.value=null;auditRepairSelection.value=null;remember(started.summary);follow(started.id)
     } catch (e) { error.value = (e as Error).message; runStatus.value = 'failed' }
     finally { sending.value = false }
@@ -447,6 +457,7 @@ export function createHarness(editor: Editor,transport={fetch:figureFetch,events
     if (!proposal.value) return false
     if (locked.value || loading.value || currentTurn.value?.review !== 'pending') return false
     if (JSON.stringify(editor.figure.value) !== baseline.value) { error.value = '当前画布已变化，请基于最新画布重新生成候选图'; return false }
+    try{assertAssistantEdit(editor.figure.value,proposal.value,currentTurn.value.editIds)}catch(e){error.value=(e as Error).message;return false}
     if (!editor.update(doc => Object.assign(doc, clone(proposal.value!)))) { error.value = editor.notice.value; return false }
     proposal.value = null; currentTurn.value.review = 'applied';clearReconstruction();clearComposition();void syncReview(); editor.selectedId.value = 'stage'; editor.notice.value = '已应用 Harness 候选图，可撤销恢复'; return true
   }

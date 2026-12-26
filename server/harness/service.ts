@@ -1,3 +1,4 @@
+import {assertAssistantEdit} from '../../src/core/assistantScope.ts'
 import {editableFigure} from '../../src/core/editableFigure.ts'
 import {FigurePatchStream} from '../../src/core/figurePatchStream.ts'
 import {createFigurePreviewDelta} from '../../src/core/figurePreview.ts'
@@ -223,7 +224,7 @@ export class HarnessService {
     if(input.intent==='plan')run.compositionInputs={catalogue:clone(input.catalogue),description:describeCatalogue(input.catalogue)}
     this.runs.set(run.id, run); session.active = run.id
     session.info.lastRunId = run.id
-    session.turns.push({ id: run.id, sessionId: run.sessionId,ordinal:session.omitted+session.turns.length+1, status: 'running', content: input.content, createdAt: new Date().toISOString(),
+    session.turns.push({ id: run.id, sessionId: run.sessionId,ordinal:session.omitted+session.turns.length+1, status: 'running', content: input.content, ...(input.selectionOnly?{editIds:[...input.selectedIds]}:{}),createdAt: new Date().toISOString(),
       ...(repositoryRecall?{repositoryRecall}:{}),
       ...(input.designImage?{designReview:{...(({dataUrl:_,...info})=>info)(input.designImage),contextVersion:'design-aliases-v1' as const}}:{}),...(input.styleReference?{styleReference:clone(input.styleReference)}:{}),...(input.model ? { model: input.model } : {}),...(input.intent?{intent:input.intent}:{}),...(adoptedComposition?{adoptedComposition}:{}),...(referenceInputs.length?{referenceInputs}:{}),...(input.chartData?{chartData:datasetInfo(input.chartData)}:{}),...(audit?{visualAudit:audit.info}:refinement?{refinement}:{}),...(auditRepair?{auditRepair}:{}),...(input.task&&!audit?{task:input.task}:{}),...(input.inputImage?{inputImage:(( {dataUrl:_,...info})=>info)(input.inputImage)}:{}),...(input.cataloguePreview?{cataloguePreview:cataloguePreviewInfo(input.cataloguePreview)}:{}), message: '', error: '', components: [], hasProposal: false, review: 'none', available: true })
     if (session.turns.length > 50) {
@@ -565,7 +566,8 @@ export class HarnessService {
         const dataUrl=input.designImage.dataUrl,format=dataUrl.startsWith('data:image/png')?'png':'webp',path=join(directory,`design.${format}`),bytes=Buffer.from(dataUrl.split(',')[1]!,'base64');await writeFile(path,bytes,{mode:0o600});images.push({path,dataUrl});run.candidateImage={bytes,contentType:`image/${format}`}
       }
       run.controller.signal.throwIfAborted()
-      const patchStream=!audit&&!designContext&&!input.task&&!input.chartData&&input.intent!=='plan'&&input.intent!=='edit-recipes'&&!adoptedComposition&&!input.catalogue.length?new FigurePatchStream(input.figure,input.styleReference):undefined
+      const editIds=input.selectionOnly?input.selectedIds:undefined
+      const patchStream=!audit&&!designContext&&!input.task&&!input.chartData&&input.intent!=='plan'&&input.intent!=='edit-recipes'&&!adoptedComposition&&!input.catalogue.length?new FigurePatchStream(input.figure,input.styleReference,editIds):undefined
       const text = await (auditAdapter??session.adapter).send({ cwd: designContext?directory:session.cwd, content: prompt, signal: run.controller.signal,
         ...(input.model ? { model: input.model } : {}), ...(images.length ? { images } : {}),
         emit: (type, text) => {
@@ -599,7 +601,7 @@ export class HarnessService {
         await writeFile(join(directory,'response.json'),JSON.stringify(planned),{mode:0o600});run.status='completed';this.emit(run,'run.completed',planned.message,undefined,undefined,undefined,undefined,planned.referenceUse,planned.compositionRecord);return
       }
       const chartResponse=input.chartData?parseChartRecommendationResponse(text,input.figure,input.chartData,referenceInputs):undefined
-      const response = chartResponse??(input.task?parseReconstructionResponse(text,input.figure,input.task,input.inputImage,input.catalogue,input.cataloguePreview?cataloguePreviewInfo(input.cataloguePreview):undefined):parseHarnessResponse(text, input.figure, input.catalogue,referenceInputs,adoptedComposition,input.intent==='edit-recipes',input.styleReference))
+      const response = chartResponse??(input.task?parseReconstructionResponse(text,input.figure,input.task,input.inputImage,input.catalogue,input.cataloguePreview?cataloguePreviewInfo(input.cataloguePreview):undefined):parseHarnessResponse(text, input.figure, input.catalogue,referenceInputs,adoptedComposition,input.intent==='edit-recipes',input.styleReference,editIds))
       await writeFile(join(directory, 'response.json'), JSON.stringify(response), { mode: 0o600 })
       // A no-op repair retains its parent candidate; it has not reached the canvas yet.
       let candidate=response.figure??(input.refineFromRunId?input.figure:null)
@@ -609,6 +611,7 @@ export class HarnessService {
       const styleLines=input.styleReference?.lineStyle?candidate?.styleUses?.at(-1)?.lines:undefined
       const message=styleLines?`风格连线规范：可处理 ${styleLines.total} 条，调整 ${styleLines.changed} 条，保留 ${styleLines.skipped} 条；几何与端点绑定保持。\n${response.message}`.slice(0,5000):response.message
       const proposal = candidate && diffFigures(run.canvasBaseline,candidate).changes.length ? editableFigure(candidate) : undefined
+      if(proposal)assertAssistantEdit(run.canvasBaseline,proposal,editIds)
       if(input.auditRepair&&proposal)session.retainedCandidate=run.id
       run.status = 'completed'; this.emit(run, 'run.completed', message, proposal, response.used,undefined,chartResponse?.chartRecommendation,('referenceUse' in response?response.referenceUse:undefined)??chartResponse?.chartRecommendation.referenceUse,undefined,'recipeUpdates'in response?response.recipeUpdates:undefined,'sharedYAxes'in response?response.sharedYAxes:undefined,'sharedLegends'in response?response.sharedLegends:undefined,'plotAlignments'in response?response.plotAlignments:undefined,'sharedColorbars'in response?response.sharedColorbars:undefined,'callouts'in response?response.callouts:undefined,'calloutReflows'in response?response.calloutReflows:undefined)
     } catch (e) {

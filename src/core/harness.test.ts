@@ -65,6 +65,37 @@ const turn = (overrides: Partial<HarnessTurn> = {}): HarnessTurn => ({ id: runId
   message: 'Model response', error: '', components: [], hasProposal: true, review: 'pending', available: true, ...overrides })
 
 describe('Harness response validation and figure review', () => {
+  it('pins the requested objects across selection changes, and refuses to apply an altered candidate',async()=>{
+    const {editor,harness}=setup()
+    editor.figure.value=createExample()
+    editor.selectedIds.value=['input']
+    editor.requestSelectionEdit()
+    editor.selectedIds.value=['encoder']
+    harness.draft.value='Change only the input'
+    harness.librarySearch.value=true
+    await harness.send()
+    const request=JSON.parse(String(vi.mocked(fetch).mock.calls.find(([url])=>String(url).endsWith('/runs'))![1]?.body))
+    expect(request).toMatchObject({selectionOnly:true,selectedIds:['input'],librarySearch:false,catalogue:[]})
+    expect(editor.assistantEditIds.value).toEqual([])
+    Source.all[0]!.event('run.completed',1,candidate())
+    expect(harness.currentTurn.value?.editIds).toEqual(['input'])
+    harness.proposal.value!.nodes[1]!.label='Out of scope'
+    expect(harness.apply()).toBe(false)
+    expect(harness.error.value).toContain('选区外')
+    expect(editor.figure.value).toEqual(createExample())
+    harness.dispose()
+  })
+  it('never degrades a stale or locked pinned selection to ordinary drawing',async()=>{
+    const {editor,harness}=setup()
+    editor.figure.value=createExample()
+    editor.assistantEditIds.value=['encoder']
+    editor.figure.value.nodes[1]!.locked=true
+    harness.draft.value='Change this'
+    await harness.send()
+    expect(harness.error.value).toContain('已锁定')
+    expect(vi.mocked(fetch).mock.calls.some(([url])=>String(url).endsWith('/runs'))).toBe(false)
+    harness.dispose()
+  })
   it('shows ordered streaming previews without enabling apply, then replaces them with the completed candidate',async()=>{
     const {editor,harness}=setup();await harness.newSession();harness.draft.value='Stream the declared edit';const before=clone(editor.figure.value);await harness.send()
     const preview=candidate();Source.all[0]!.event('proposal.preview',1,undefined,{previewDelta:createFigurePreviewDelta(before,preview),text:'已校验 1 批增量更新'})

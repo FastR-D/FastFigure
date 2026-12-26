@@ -63,6 +63,7 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
   const selectedId = computed({ get: () => selectedIds.value.at(-1) ?? 'stage', set: (id: string) => { selectedIds.value = [id] } })
   const activePanel = ref<MaterialPanel | 'assistant' | 'collaboration'>(writable.value?'components':'collaboration')
   let previousMaterialPanel: MaterialPanel = 'components'
+  const assistantEditIds = ref<string[]>([])
   const assistantSeed = ref(''), textTarget = ref<'label' | 'description'>('label')
   const assistantReferenceId=ref('')
   const assistantStyle=ref<StyleAsset|null>(null)
@@ -553,6 +554,11 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
   }
   function newProject(kind: 'blank' | 'example' = 'example') {if(!writable.value)return; const before = clone(figure.value); figure.value = editableFigure(kind === 'blank' ? createBlank() : createExample());imageDraftPlan.value=null; commit(before); selectedId.value = 'stage' }
   function toggleConnect() {if(!writable.value)return; connectMode.value = !connectMode.value; connectionSource.value = null }
+  function requestSelectionEdit() {
+    if(!writable.value)return
+    assistantEditIds.value=[...selectedIds.value]
+    openAssistant()
+  }
   function openAssistant() {if(!writable.value)return;
     if (activePanel.value !== 'assistant'&&activePanel.value!=='collaboration') previousMaterialPanel = activePanel.value
     activePanel.value = 'assistant'
@@ -600,7 +606,7 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
     addNode,addContainer, insertComponent,libraryDrag,dropLibraryItem,setCanvasSize, setStyle,applyTheme, setAccent, inheritAppearance, setLabel, update, move, moveSelection, beginDrag, endDrag, cancelDrag, setPosition, setSize, resize, alignSelection,
     arrangeSelection, applyLayout, materialEdit,calloutOpen,panelLayoutOpen,detailInsetOpen, applyPanels, publicationOpen, setPublication, scaleDialogId, applyScale, groupSelection, ungroupSelection, removeSelected, undo, redo, save, importProject, newProject, toggleConnect,
     referenceId, referenceMode, referenceOpacity, evidenceRegion, activeReference, addReference,addDraftReference, editReference, fitActiveReference, removeReference, bindEvidence, clearEvidence,
-    openAssistant, closeAssistant, assistantSeed, assistantReferenceId, assistantTask, requestReconstruction, imageDraftPlan, requestImageDraft, textTarget, textEdit, beginTextEdit, finishTextEdit, formatText, paintSelection, addIcon, applyPalette, useMaterialPrompt, setNodeStructure, fitStructure,
+    openAssistant, closeAssistant, requestSelectionEdit, assistantEditIds, assistantSeed, assistantReferenceId, assistantTask, requestReconstruction, imageDraftPlan, requestImageDraft, textTarget, textEdit, beginTextEdit, finishTextEdit, formatText, paintSelection, addIcon, applyPalette, useMaterialPrompt, setNodeStructure, fitStructure,
     structureExpandId,selectedPathPoint,expandSelectedStructure,dragPathPoint,setPathPoint,addPathBend,removePathBend,detachPath,bindPathEndpoint,dragPathControl,setPathControl,changePathSegment,addNamedPort,setNamedPort,dragNamedPort,removeNamedPort }
 }
 export type Editor = ReturnType<typeof createEditor>

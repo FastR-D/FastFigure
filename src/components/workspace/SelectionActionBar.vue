@@ -4,6 +4,7 @@ import {Box,Button,Select} from '@fastrd/ui-vue'
 import IconButton from '../ui/IconButton.vue'
 import ScrubInput from '../ui/ScrubInput.vue'
 import ColorSwatchInput from '../ui/ColorSwatchInput.vue'
+import {validEditSelection} from '../../core/assistantScope'
 import {useEditor} from '../../composables/useEditor'
 import {bounds,findObject,isLocked,resolveStyle,rotatedBounds,type AlignMode} from '../../core/geometry'
 import {canvasNodeTextStyle,canvasContainerTextStyle,resolvedTextStyle} from '../../core/typography'
@@ -35,6 +36,7 @@ watch(()=>[box.value,visible.value,props.pan,editor.zoom.value],measure,{deep:tr
       <template v-if="canText"><ScrubInput prefix="T" label="快捷字号" :model-value="style.size" :min="1" :max="256" :disabled="locked" @update:model-value="editor.formatText({size:$event})" @start="editor.beginDrag" @end="editor.endDrag()" @cancel="editor.cancelDrag" /><Button size="xs" class="format-bold" aria-label="快捷加粗" :aria-pressed="style.bold" :disabled="locked" @click="editor.formatText({bold:!style.bold})">B</Button><Button size="xs" class="format-italic" aria-label="快捷斜体" :aria-pressed="style.italic" :disabled="locked" @click="editor.formatText({italic:!style.italic})">I</Button><Select size="xs" aria-label="快捷文字对齐" :disabled="locked" :value="style.align" :options="[{value:'left',label:'左'},{value:'center',label:'中'},{value:'right',label:'右'}]" @change="editor.formatText({align:$event as typeof style.align})" /><IconButton icon="edit" label="编辑文字" :disabled="locked" @click="editor.beginTextEdit(object.id)" /></template>
       <IconButton :icon="locked?'unlock':'lock'" :label="locked?'解锁选区':'锁定选区'" @click="editor.toggleLocked()" />
     </template>
+    <Button size="xs" :disabled="!validEditSelection(editor.figure.value,editor.selectedIds.value)" title="固定本轮修改范围，未选对象保持不变" @click="editor.requestSelectionEdit">仅改选区</Button>
     <Box class="toolbar-divider" /><IconButton v-if="!edge||multiple" icon="duplicate" label="复刻选区" @click="editor.duplicateSelection()" /><IconButton icon="trash" label="删除选区" :disabled="locked" @click="editor.removeSelected" />
   </Box>
 </template>
