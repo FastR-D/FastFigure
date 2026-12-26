@@ -2,6 +2,7 @@ import { describe,expect,it } from 'vitest'
 import { DOMParser } from '@xmldom/xmldom'
 import { createHash } from 'node:crypto'
 import { clone,createBlank,parseDocument,rootContainer } from './model'
+import {retainSeriesOrder,reviseChartData} from './chartReflow'
 import { buildDataChart,chartDomain,replaceDataChart } from './dataChart'
 import { dataChartSpecSchema } from './dataChartSchema'
 import { chartExample,chartTableText,parseChartTable } from './dataChartTable'
@@ -77,6 +78,32 @@ describe('data-driven native experiment charts',()=>{
     const doc=componentDocument(buildDataChart(chartExample('line'))),root=rootContainer(doc),target=doc.nodes.find(n=>n.chart?.key==='series-0-point-0')!,other=doc.nodes.find(n=>n.chart?.key==='series-1-point-0')!
     doc.edges.push({id:'manual-link',source:target.id,target:other.id,sourcePort:'right',targetPort:'left'});const saved=clone(doc),spec=clone(root.dataChart!.spec);spec.series[0]!.values[0]=null;spec.series[0]!.errors![0]=null
     expect(()=>replaceDataChart(doc,'stage',spec)).toThrow('外部连接');expect(doc).toEqual(saved)
+  })
+  it('migrates manual colours and legend aliases on data refresh without retaining numeric labels',()=>{
+    const old={...chartExample('bar'),showValues:true}
+    const doc=componentDocument(buildDataChart(old))
+    const mark=doc.nodes.find(n=>n.chart?.key==='series-1-point-0')!
+    const value=doc.nodes.find(n=>n.chart?.key==='series-1-value-0')!
+    const legend=doc.nodes.find(n=>n.chart?.key==='series-1-name')!
+    mark.visual!.fill='#ff1133'
+    legend.label='Ours*'
+    value.label='obsolete'
+    const before=clone(doc)
+    const swapped=clone(old)
+    swapped.series.reverse()
+    swapped.x.reverse()
+    for(const series of swapped.series){series.values.reverse();series.errors!.reverse()}
+    swapped.series[0]!.values[2]=84
+    swapped.errorLabel='Mean ± SE'
+    const next=retainSeriesOrder(old,swapped)
+    const {document,formatted}=reviseChartData(doc,'stage',next,true)
+    expect(doc).toEqual(before)
+    expect(formatted).toBeGreaterThanOrEqual(2)
+    expect(document.nodes.find(n=>n.id===mark.id)).toMatchObject({chart:{key:'series-1-point-2'},visual:{fill:'#ff1133'}})
+    expect(document.nodes.find(n=>n.id===value.id)?.label).toBe('84')
+    expect(document.nodes.find(n=>n.id===legend.id)?.label).toBe('Ours*')
+    expect(document.nodes.some(n=>n.label==='Mean ± SE')).toBe(true)
+    expect(reviseChartData(doc,'stage',swapped,false).document.nodes.find(n=>n.id===legend.id)?.label).toBe('Ours')
   })
   it('keeps connected point identity by series name and x value when columns and rows are reordered',()=>{
     const doc=componentDocument(buildDataChart(chartExample('line'))),root=rootContainer(doc),target=doc.nodes.find(n=>n.chart?.key==='series-0-point-0')!,other=doc.nodes.find(n=>n.chart?.key==='series-1-point-0')!

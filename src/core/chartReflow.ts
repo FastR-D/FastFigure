@@ -20,11 +20,12 @@ function patchStyle<T extends object>(current:T|undefined,canonical:T|undefined,
   return{value:Object.keys(result).length?result as T:undefined,changed}
 }
 /** Preserve presentation overrides, while Y tick labels and all data geometry come from the source spec. */
-function preserveFormatting(next:FigureNode,old:FigureNode,canonical:FigureNode,origin:{x:number;y:number},regenerateYLabels:boolean){
+function preserveFormatting(next:FigureNode,old:FigureNode,canonical:FigureNode,origin:{x:number;y:number},regenerateYLabels:boolean,dataChanged=false){
   if(old.evidence)next.evidence=clone(old.evidence)
   if(old.reconstruction)next.reconstruction=clone(old.reconstruction)
   const visual=patchStyle(old.visual,canonical.visual,next.visual),text=patchStyle(old.textStyle,canonical.textStyle,next.textStyle),description=patchStyle(old.descriptionStyle,canonical.descriptionStyle,next.descriptionStyle)
-  const tick=regenerateYLabels&&next.chart?.key?.startsWith('label-y-'),labelChanged=!tick&&old.label!==canonical.label
+  const regenerateLabel=dataChanged?!/^series-\d+-name$/.test(next.chart?.key??''):regenerateYLabels&&next.chart?.key?.startsWith('label-y-')
+  const labelChanged=!regenerateLabel&&old.label!==canonical.label
   const descriptionChanged=old.description!==canonical.description,iconChanged=old.iconId!==canonical.iconId
   const matrixChanged=old.textLayout&&!sameChartValue(old.textLayout.matrix,canonical.textLayout?.matrix)
   const base=(node:FigureNode)=>({x:node.x+node.width*node.textLayout!.x,y:node.y+node.height*node.textLayout!.y})
@@ -37,10 +38,10 @@ function preserveFormatting(next:FigureNode,old:FigureNode,canonical:FigureNode,
   if(labelChanged)next.label=old.label
   if(descriptionChanged)next.description=old.description
   if(iconChanged)next.iconId=old.iconId
-  if(old.name!==canonical.name)next.name=old.name
+  if(!dataChanged&&old.name!==canonical.name)next.name=old.name
   if(next.kind==='text'&&next.textLayout&&old.textLayout&&before&&current){
     const layout=next.textLayout,after=base(next)
-    if(next.label===old.label){
+    if(next.label===old.label&&(!dataChanged||labelChanged||text.changed||layoutChanged)){
       // Keep the source glyph box and its measured layout; only translate by the
       // canonical axis reflow. Re-estimating ascent can reject a valid hand title.
       next.x=old.x+after.x-before.x-origin.x;next.y=old.y+after.y-before.y-origin.y
@@ -53,6 +54,39 @@ function preserveFormatting(next:FigureNode,old:FigureNode,canonical:FigureNode,
   }
   return visual.changed||text.changed||description.changed||labelChanged||descriptionChanged||iconChanged||layoutChanged
 }
+/** With an unchanged set of methods, keep the legend, colours and marker order independent
+ * of column order. Never silently reorder a bound pivot or a heatmap. */
+export function retainSeriesOrder(previous:DataChartSpec, next:DataChartSpec):DataChartSpec {
+  if(next.dataPreparation||next.kind==='heatmap'||previous.kind!==next.kind||previous.series.length!==next.series.length)return next
+  const byName=new Map(next.series.map(s=>[s.name,s]))
+  if(!previous.series.every(s=>byName.has(s.name)))return next
+  return {...next,series:previous.series.map(s=>byName.get(s.name)!)}
+}
+
+/** Reapply explicit presentation edits by the stable identity assigned by replaceDataChart.
+ * Keep data positions, units, statistics and generated labels from the new compilation. */
+export function reviseChartData(input:FigureDocument,containerId:string,spec:DataChartSpec,keepEdits:boolean) {
+  const root=input.containers.find(c=>c.id===containerId)
+  if(!root?.dataChart)throw new Error('请选择保留数据配置的图表组合')
+  const previous=root.dataChart.spec
+  const result=replaceDataChart(input,containerId,spec)
+  const added=spec.series.filter(s=>!previous.series.some(old=>old.name===s.name)).map(s=>s.name)
+  const removed=previous.series.filter(s=>!spec.series.some(next=>next.name===s.name)).map(s=>s.name)
+  if(!keepEdits||previous.kind!==spec.kind)return {...result,formatted:0,added,removed}
+  const canonical=scaleComponent(buildDataChart(previous),root.metricScale??1).figure
+  const byKey=new Map(canonical.nodes.map(node=>[node.chart?.key,node]))
+  const byId=new Map(input.nodes.filter(n=>n.parentId===containerId&&n.chart?.key).map(n=>[n.id,n]))
+  let formatted=0
+  for(const node of result.document.nodes){
+    const old=byId.get(node.id),basis=old&&byKey.get(old.chart?.key)
+    if(!old||!basis||node.kind!==old.kind||old.kind!==basis.kind)continue
+    // The heatmap fill, contrast and missing markers are functions of the new cells.
+    if(spec.kind==='heatmap'&&node.chart?.role==='heat')continue
+    if(preserveFormatting(node,old,basis,root,false,true))formatted++
+  }
+  return {...result,document:parseDocument(result.document),formatted,added,removed}
+}
+
 /** Recompile geometry from source data, preserving stable IDs and explicit presentation overrides. */
 export function reflowDataChart(input:FigureDocument,containerId:string,spec:DataChartSpec,regenerateYLabels=false){
   const root=input.containers.find(container=>container.id===containerId)!
