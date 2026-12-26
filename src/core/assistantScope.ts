@@ -1,3 +1,4 @@
+import { editableFigure } from './editableFigure.ts'
 import { sameFigureValue } from './figureDiff.ts'
 import { ancestors, isLocked } from './geometry.ts'
 import type { FigureDocument, FigureEdge } from './model.ts'
@@ -25,6 +26,16 @@ function checkOrder(before: {id:string}[], after: {id:string}[]) {
   if (!sameFigureValue([...old].filter(id => next.has(id)), [...next].filter(id => old.has(id)))) {
     throw new Error('候选改变了图层顺序，请保留原图层顺序')
   }
+}
+
+/** Keep legacy container headings in place during a restricted edit. Detaching one
+ * creates a new text node unrelated to the request, including during previews. */
+export function prepareAssistantCandidate(before:FigureDocument,candidate:FigureDocument,ids?:readonly string[]) {
+  if (!ids && !before.containers.some(c=>c.locked) && !before.nodes.some(n=>n.locked)) return editableFigure(candidate)
+  const preserve = new Set(before.containers.filter(c=>!c.titleDetached).map(c=>c.id))
+  const result = editableFigure(candidate,preserve)
+  assertAssistantEdit(before,result,ids)
+  return result
 }
 
 /** Compare actual compiled objects, including implicit transforms and removal of incident edges.

@@ -39,6 +39,8 @@ describe('assistant edit boundaries',()=>{
     next.nodes.reverse()
     expect(()=>assertAssistantEdit(doc,next,ids)).toThrow('图层顺序')
     next.nodes.reverse()
+    next.nodes[1]!.label='Revised'
+    expect(parseHarnessResponse(JSON.stringify({message:'Done',figure:next}),doc,[],[],undefined,false,undefined,ids).figure?.nodes[1]!.label).toBe('Revised')
     next.nodes[0]!.visible=false
     expect(()=>parseHarnessResponse(JSON.stringify({message:'Done',figure:next}),doc,[],[],undefined,false,undefined,ids)).toThrow('选区外')
     expect(doc).toEqual(before)

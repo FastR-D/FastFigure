@@ -1,5 +1,4 @@
-import {assertAssistantEdit} from '../../src/core/assistantScope.ts'
-import {editableFigure} from '../../src/core/editableFigure.ts'
+import {prepareAssistantCandidate} from '../../src/core/assistantScope.ts'
 import {FigurePatchStream} from '../../src/core/figurePatchStream.ts'
 import {createFigurePreviewDelta} from '../../src/core/figurePreview.ts'
 import {createDesignReviewContext,parseDesignReviewResponse,designReviewPrompt} from '../../src/core/designReview.ts'
@@ -577,7 +576,7 @@ export class HarnessService {
           if(type==='assistant.delta'){
             try {
               if (patchStream?.push(text)) {
-                pendingPreview = editableFigure(patchStream.preview)
+                pendingPreview = prepareAssistantCandidate(run.canvasBaseline,patchStream.preview,editIds)
                 previewRevision = patchStream.revision
                 previewTimer ??= setTimeout(flushPreview, 150)
               }
@@ -610,8 +609,7 @@ export class HarnessService {
       if(candidate&&input.styleReference)candidate=recordHarnessStyle(candidate,input.styleReference)
       const styleLines=input.styleReference?.lineStyle?candidate?.styleUses?.at(-1)?.lines:undefined
       const message=styleLines?`风格连线规范：可处理 ${styleLines.total} 条，调整 ${styleLines.changed} 条，保留 ${styleLines.skipped} 条；几何与端点绑定保持。\n${response.message}`.slice(0,5000):response.message
-      const proposal = candidate && diffFigures(run.canvasBaseline,candidate).changes.length ? editableFigure(candidate) : undefined
-      if(proposal)assertAssistantEdit(run.canvasBaseline,proposal,editIds)
+      const proposal = candidate && diffFigures(run.canvasBaseline,candidate).changes.length ? prepareAssistantCandidate(run.canvasBaseline,candidate,editIds) : undefined
       if(input.auditRepair&&proposal)session.retainedCandidate=run.id
       run.status = 'completed'; this.emit(run, 'run.completed', message, proposal, response.used,undefined,chartResponse?.chartRecommendation,('referenceUse' in response?response.referenceUse:undefined)??chartResponse?.chartRecommendation.referenceUse,undefined,'recipeUpdates'in response?response.recipeUpdates:undefined,'sharedYAxes'in response?response.sharedYAxes:undefined,'sharedLegends'in response?response.sharedLegends:undefined,'plotAlignments'in response?response.plotAlignments:undefined,'sharedColorbars'in response?response.sharedColorbars:undefined,'callouts'in response?response.callouts:undefined,'calloutReflows'in response?response.calloutReflows:undefined)
     } catch (e) {
