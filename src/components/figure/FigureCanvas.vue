@@ -103,30 +103,37 @@ function track(event: PointerEvent, move: (point: DOMPoint, start: DOMPoint,even
   window.addEventListener('pointercancel', onCancel);window.addEventListener('blur',onCancel); window.addEventListener('keydown', onKey)
   cancelActive = onCancel
 }
-function startDrag(id: string, event: PointerEvent) {
+function startDrag(id: string, event: PointerEvent, underlay?: string) {
   if (event.button !== 0 || cancelActive) return
-  if(subtreeLocked(figure.value,id)){editor.select(id,event.shiftKey);return}
+  if(subtreeLocked(figure.value,id)){editor.select(underlay??id,event.shiftKey);return}
   const wasConnecting = connectMode.value,wasSelected=selectedIds.value.includes(id)
   if (wasConnecting || !selectedIds.value.includes(id)) editor.select(id, event.shiftKey)
   if (wasConnecting || !editor.writable.value) return
   const target=event.currentTarget as SVGElement;(target instanceof SVGSVGElement?target:target.ownerSVGElement)?.focus({preventScroll:true})
   editor.beginDrag()
-  if(event.altKey){const copies=editor.duplicateSelection(selectedIds.value,{x:0,y:0},true);if(!copies.length){editor.cancelDrag();return}}
+  const duplicate=event.altKey
   hoveredId.value='';dragging.value=true
   const origin=selectionBounds(figure.value,selectedIds.value),svg=target instanceof SVGSVGElement?target:target.ownerSVGElement,scale=Math.abs(svg?.getScreenCTM()?.a??1)
   let moved=false
   track(event, (point,start,e) => {
-    const delta=constrainDrag(point.x-start.x,point.y-start.y,e.shiftKey);moved ||= Math.hypot(delta.dx,delta.dy)>1
+    const delta=constrainDrag(point.x-start.x,point.y-start.y,e.shiftKey)
+    // Wait for a drag before duplicating. Alt-click alone selects a covered line.
+    if(duplicate&&!moved){
+      if(Math.hypot(delta.dx,delta.dy)*scale<=3)return
+      if(!editor.duplicateSelection(selectedIds.value,{x:0,y:0},true).length){cancelActive?.();return}
+      moved=true
+    }
+    moved ||= Math.hypot(delta.dx,delta.dy)>1
     const wanted={...origin,x:origin.x+delta.dx,y:origin.y+delta.dy},snapped=snapSelection(figure.value,selectedIds.value,wanted,5/scale,editor.snapToGrid.value),current=selectionBounds(figure.value,selectedIds.value)
     if(delta.axis==='x')snapped.y=origin.y
     if(delta.axis==='y')snapped.x=origin.x
     editor.moveSelection(snapped.x-current.x,snapped.y-current.y);const actual=selectionBounds(figure.value,selectedIds.value)
     const target=dropContainer(figure.value,selectedIds.value,{x:actual.x+actual.width/2,y:actual.y+actual.height/2});dropTargetId.value=target
     hudPoint.value={x:actual.x+actual.width/2,y:actual.y+actual.height+18/scale}
-    hud.value=`${Math.round(actual.x)}, ${Math.round(actual.y)}${delta.axis==='x'?' · 水平锁定':delta.axis==='y'?' · 垂直锁定':''}${event.altKey?' · 复制':''}`
+    hud.value=`${Math.round(actual.x)}, ${Math.round(actual.y)}${delta.axis==='x'?' · 水平锁定':delta.axis==='y'?' · 垂直锁定':''}${duplicate?' · 复制':''}`
     spacingGuides.value=snapped.spacingGuides.filter(g=>!delta.axis||g.axis===delta.axis)
     guides.value=Math.abs(actual.x-snapped.x)<.01&&Math.abs(actual.y-snapped.y)<.01?snapped.guides.filter(g=>!delta.axis||g.axis===delta.axis):[]
-  },()=>{guides.value=[];spacingGuides.value=[];dragging.value=false;hud.value='';editor.endDrag(moved?dropTargetId.value:undefined);dropTargetId.value='';if(!moved&&event.shiftKey&&wasSelected)editor.select(id,true)},()=>{guides.value=[];spacingGuides.value=[];dragging.value=false;hud.value='';dropTargetId.value='';editor.cancelDrag()})
+  },()=>{guides.value=[];spacingGuides.value=[];dragging.value=false;hud.value='';editor.endDrag(moved?dropTargetId.value:undefined);dropTargetId.value='';if(!moved&&underlay)editor.select(underlay,event.shiftKey);else if(!moved&&event.shiftKey&&wasSelected)editor.select(id,true)},()=>{guides.value=[];spacingGuides.value=[];dragging.value=false;hud.value='';dropTargetId.value='';editor.cancelDrag()})
 }
 function startResize(event: PointerEvent,direction='se') {
   if(!editor.writable.value||event.button!==0||cancelActive)return

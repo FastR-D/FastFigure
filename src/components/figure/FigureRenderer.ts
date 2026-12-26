@@ -36,7 +36,7 @@ export default defineComponent({
     selectedPathPoint:{type:Number as PropType<number|null>,default:null},
   },
   emits: {
-    objectDown: (_id: string, _event: PointerEvent) => true,
+    objectDown: (_id: string, _event: PointerEvent, _underlay?: string) => true,
     backgroundDown: (_event: PointerEvent) => true,
     resizeDown: (_event: PointerEvent,_direction:string) => true,
     rotateDown:(_event:PointerEvent)=>true,portDown:(_id:string,_side:Port,_event:PointerEvent)=>true,
@@ -146,7 +146,8 @@ export default defineComponent({
             h('text',{x:horizontal?mid:guide.position+20,y:(horizontal?guide.position-10:mid)+3,'text-anchor':'middle',fill:'#fff','font-size':10,style:'font-variant-numeric:tabular-nums'},`${Math.round(guide.distance*10)/10}px`)]))
         }
         const hovered=findObject(doc,props.hoveredId)
-        if(hovered&&isVisible(doc,hovered.id)&&!isLocked(doc,hovered.id)&&!props.readOnly&&!props.selectionOnly&&!props.dragging&&!('kind'in hovered&&['path','port'].includes(hovered.kind))){
+        // The 5-unit port handles must leave the centre free for dragging small marks.
+        if(hovered&&hovered.width>12&&hovered.height>12&&isVisible(doc,hovered.id)&&!isLocked(doc,hovered.id)&&!props.readOnly&&!props.selectionOnly&&!props.dragging&&!('kind'in hovered&&['path','port'].includes(hovered.kind))){
           for(const side of ['top','right','bottom','left'] as const){const [cx,cy]=anchor(hovered,side);overlay.push(h('circle',{cx,cy,r:5,fill:'#fff',stroke:'#4093ef','stroke-width':1.5,'data-quick-port':side,'data-port-owner':hovered.id,role:'button',tabindex:0,'aria-label':`${side} 连接或添加`,style:'cursor:crosshair',onPointerdown:(event:PointerEvent)=>{event.stopPropagation();emit('portDown',hovered.id,side,event)},onKeydown:(event:KeyboardEvent)=>{if(event.key==='Enter'){event.preventDefault();emit('portDown',hovered.id,side,new PointerEvent('pointerdown'))}}}))}
         }
         if (props.sourceId) {
@@ -174,7 +175,7 @@ export default defineComponent({
       if(props.interactive&&doc.canvas.frame)overlay.push(h('rect',{...doc.canvas.frame,fill:'none',stroke:'#8895a3','stroke-width':1,'stroke-dasharray':'5 5','pointer-events':'none','data-output-frame':''}))
       const scene=createScene(doc,props.showDocumentTitle??doc.publication?.showTitle??!isPaperStyle(doc.style),routes.value)
       const hits=props.interactive?figureHitLayers(scene,doc,{
-        down:(id,event)=>{if((props.selectionOnly||props.readOnly))emit('select',id,event.shiftKey||event.ctrlKey||event.metaKey);else emit('objectDown',id,event)},
+        down:(id,event,underlay)=>{if((props.selectionOnly||props.readOnly))emit('select',underlay??id,event.shiftKey||event.ctrlKey||event.metaKey);else emit('objectDown',id,event,underlay)},
         select:(id,additive)=>emit('select',id,additive),
         edit:(id,field)=>emit('edit',id,field as TextEditField),
       },{selectionOnly:(props.selectionOnly||props.readOnly),connectMode:props.connectMode,selectedIds:props.selectedIds}):[]

@@ -1,16 +1,32 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Box, Button, TextField } from '@fastrd/ui-vue'
 import { numericStep, parseNumericExpression } from '../../core/numericExpression'
-const props = withDefaults(defineProps<{ modelValue:number; label:string; prefix?:string; min?:number; max?:number; step?:number; disabled?:boolean }>(), { step:1, min:-Infinity, max:Infinity, prefix:'' })
+const props = withDefaults(defineProps<{ modelValue:number; label:string; prefix?:string; min?:number; max?:number; step?:number; disabled?:boolean; strictInteger?:boolean }>(), { step:1, min:-Infinity, max:Infinity, prefix:'' })
 const emit = defineEmits<{ 'update:modelValue':[value:number]; start:[]; end:[]; cancel:[] }>()
 const display=(value:number)=>String(Math.round(value*100)/100)
 const draft = ref(display(props.modelValue)), invalid = ref(false)
 let dirty=false
 let previous = props.modelValue, cleanup: (()=>void) | undefined
-watch(()=>props.modelValue,value=>{draft.value=display(value)})
-function set(value:number){const next=Math.round(Math.max(props.min,Math.min(props.max,value))*10000)/10000;draft.value=display(next);invalid.value=false;dirty=false;if(next!==props.modelValue)emit('update:modelValue',next)}
-function commit(){if(!dirty)return;dirty=false;const value=parseNumericExpression(draft.value);if(value===null){invalid.value=true;draft.value=String(props.modelValue)}else set(value)}
+watch(()=>props.modelValue,value=>{draft.value=display(value);if(props.strictInteger)invalid.value=false})
+function rejectDraft(){invalid.value=true;draft.value=String(props.modelValue)}
+function set(value:number){
+  const next=Math.round(Math.max(props.min,Math.min(props.max,value))*10000)/10000
+  draft.value=display(next);invalid.value=false;dirty=false
+  if(next===props.modelValue)return
+  emit('update:modelValue',next)
+  // The canvas may still reject a valid dimension if it would crop existing objects.
+  if(props.strictInteger)void nextTick(()=>{
+    if(!dirty&&props.modelValue!==next&&draft.value===display(next))rejectDraft()
+  })
+}
+function commit(){
+  if(!dirty)return
+  dirty=false
+  const value=parseNumericExpression(draft.value)
+  if(value===null||props.strictInteger&&(!Number.isInteger(value)||value<props.min||value>props.max))rejectDraft()
+  else set(value)
+}
 function key(event:KeyboardEvent){
   if(event.key==='Enter'){event.preventDefault();commit();previous=props.modelValue}
   else if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(cleanup){cleanup();emit('cancel')}else set(previous);invalid.value=false}
