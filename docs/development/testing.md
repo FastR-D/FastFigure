@@ -9,6 +9,9 @@ pnpm lint
 pnpm test
 pnpm build
 pnpm test:ui
+pnpm test:ui --research-workflow
+# 使用独立的 PostgreSQL 18 测试库设置 TEST_DATABASE_URL
+go test ./...
 ```
 
 `test:ui` 只有 `tests/ui/run.mjs` 一个入口，使用临时端口、CLI 夹具、新浏览器页面和临时素材目录，不依赖用户已打开的服务，不读写用户工程或长期素材库，也不调用真实模型。Chromium 可通过 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定。
@@ -17,7 +20,11 @@ pnpm test:ui
 
 核心 / 服务检查覆盖数值和统计、几何和连接、原始数据与来源、契约注入、持久化、候选状态和 CLI 协议。图型、配方和参数的边界组合在这一层验证，UI 不再重复穷举。
 
-UI 共用一个入口，当前五个文件、四条流程：
+**登录后工作区**可单独运行 `pnpm test:ui --research-workflow`。同一入口使用隔离的会话、项目和个人素材接口夹具，直接打开 `/workspace?project=…`。用合成图片和数据检查固定选区、图标与组件联搜、布局预览与撤销、跨项目复用、投稿与可回编 SVG、Chromium 打印页尺寸、换表和按方法配色。结果在 `test-results/ui-research-workflow/`。数据库升级、冲突和用户隔离由 Go 集成测试覆盖。此用例不验证真实 FastCAS 登录或模型输出。
+
+默认 `pnpm test:ui` 中的历史场景仍从 `/` 等待编辑器，并读取旧的本地工程快照。当前产品首页与登录后工作区分离，单独启动 Vite 时可能在进入画布前超时。两条命令的结果应分开报告。
+
+以下为主要历史流程的检查范围。
 
 | 流程 | 保留的结果 |
 | --- | --- |
