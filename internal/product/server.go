@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	urlpath "path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -488,8 +489,9 @@ func (a *App) callback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, result.Transaction.ReturnTo, http.StatusFound)
 }
 func (a *App) static(w http.ResponseWriter, r *http.Request) {
-	clean := filepath.Clean(r.URL.Path)
-	if strings.Contains(clean, "\\") || strings.Contains(clean, "/.") {
+	// URL paths always use forward slashes, including on Windows workstations.
+	clean := urlpath.Clean(r.URL.Path)
+	if strings.Contains(r.URL.Path, "\\") || strings.Contains(clean, "/.") {
 		http.NotFound(w, r)
 		return
 	}
