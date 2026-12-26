@@ -54,13 +54,6 @@ function preserveFormatting(next:FigureNode,old:FigureNode,canonical:FigureNode,
   }
   return visual.changed||text.changed||description.changed||labelChanged||descriptionChanged||iconChanged||layoutChanged
 }
-function preserveStackingOrder(input:FigureDocument,doc:FigureDocument,containerId:string){
-  // Keep source stacking order, especially owner annotations above data marks.
-  const byId=new Map(doc.nodes.map(node=>[node.id,node])),oldIds=new Set(input.nodes.map(node=>node.id))
-  const added=doc.nodes.filter(node=>!oldIds.has(node.id)),lastGenerated=[...input.nodes].reverse().find(node=>node.parentId===containerId&&node.chart?.key)?.id
-  doc.nodes=input.nodes.flatMap(node=>[...(byId.has(node.id)?[byId.get(node.id)!]:[]),...(node.id===lastGenerated?added:[])])
-  if(!lastGenerated)doc.nodes.push(...added)
-}
 
 /** With an unchanged set of methods, keep the legend, colours and marker order independent
  * of column order. Never silently reorder a bound pivot or a heatmap. */
@@ -78,7 +71,6 @@ export function reviseChartData(input:FigureDocument,containerId:string,spec:Dat
   if(!root?.dataChart)throw new Error('请选择保留数据配置的图表组合')
   const previous=root.dataChart.spec
   const result=replaceDataChart(input,containerId,spec)
-  preserveStackingOrder(input,result.document,containerId)
   const added=spec.series.filter(s=>!previous.series.some(old=>old.name===s.name)).map(s=>s.name)
   const removed=previous.series.filter(s=>!spec.series.some(next=>next.name===s.name)).map(s=>s.name)
   if(!keepEdits||previous.kind!==spec.kind)return {...result,formatted:0,added,removed}
@@ -112,6 +104,5 @@ export function reflowDataChart(input:FigureDocument,containerId:string,spec:Dat
     const key=node.chart!.key!,old=previous.get(key),basis=byKey.get(key)
     if(old&&basis&&preserveFormatting(node,old,basis,beforeRoot,regenerateYLabels))formatted++
   }
-  preserveStackingOrder(input,doc,containerId)
   return{document:parseDocument(doc),generated:result.generated,preserved:result.preserved,formatted}
 }

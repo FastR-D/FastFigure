@@ -38,7 +38,9 @@ export function buildDataChart(input:DataChartSpec):ComponentAsset{
   const naturalRight=W-(spec.xMode==='category'?(angled?Math.max(...catWidths)*Math.SQRT1_2+Math.max(24,size(11)*Math.SQRT1_2+8):Math.max(...catWidths)/2+20):Math.max(32,...xDomain!.ticks.map(value=>textWidth(format(value),11)/2+8)))
   const legendY=typography.titleY+size(11)+13,legendStep=Math.max(20,size(11)*1.5)
   let legendX=naturalLeft,legendRow=0;const legends=spec.series.map(row=>{const w=textWidth(row.name,11)+36;if(w>W-naturalLeft-16)throw new Error('图例文字过长或字号过大，请调整字号或图例名称');if(legendX+w>W-16){legendRow++;legendX=naturalLeft}const item={x:legendX,y:legendY+legendRow*legendStep};legendX+=w+12;return item})
-  const hasErrors=spec.series.some(s=>s.errors?.some(e=>e!==null)),naturalTop=legendY+legendRow*legendStep+Math.max(21,size(11)*.6+12)+(spec.methodOrder&&spec.showValues?size(10)+4:0),footer=typography.footer([hasErrors?spec.errorLabel:'',...(spec.origin==='example'?['Illustrative data']:[]),spec.note].filter(Boolean),W-32),naturalBottom=H-(footer.length*typography.lineStep+12)-(xTitle?size(12)*1.3+12:8)-labelDepth
+  const clearance=spec.kind==='bar'?Math.max(8,size(10)*.4+4):8,labelStep=size(10)*1.3+4
+  const barHeadroom=spec.kind==='bar'?(spec.showValues?size(10)+4:0)+(spec.pointLabels?.some(Boolean)?labelStep:0):0
+  const hasErrors=spec.series.some(s=>s.errors?.some(e=>e!==null)),naturalTop=legendY+legendRow*legendStep+Math.max(21,size(11)*.6+12)+barHeadroom,footer=typography.footer([hasErrors?spec.errorLabel:'',...(spec.origin==='example'?['Illustrative data']:[]),spec.note].filter(Boolean),W-32),naturalBottom=H-(footer.length*typography.lineStep+12)-(xTitle?size(12)*1.3+12:8)-labelDepth
   const {left,right,top,bottom}=resolveChartPlotArea({left:naturalLeft,right:naturalRight,top:naturalTop,bottom:naturalBottom},spec.plotArea)
   if(right-left<240||bottom-top<140)throw new Error('标签过密或过长，请缩短标签、减少分类或说明')
   if(yDomain.ticks.some((value,i)=>i>0&&Math.abs(yDomain.position(value)-yDomain.position(yDomain.ticks[i-1]!))*(bottom-top)<size(10)*1.3+2))throw new Error('纵轴刻度与字号过密，请减小字号或将图表分开绘制；不会缩字或隐藏刻度')
@@ -84,11 +86,16 @@ export function buildDataChart(input:DataChartSpec):ComponentAsset{
       const error=series.errors?.[i]
       if(error!==undefined&&error!==null&&error>0){const upper=y(value+error),lower=y(value-error);errors.push({x:xx-3,y:upper,move:true},{x:xx+3,y:upper},{x:xx,y:upper,move:true},{x:xx,y:lower},{x:xx-3,y:lower,move:true},{x:xx+3,y:lower})}
       if(spec.showValues&&(spec.kind!=='line'||i===lastValueIndex)){
-        const clearance=spec.methodOrder?Math.max(8,size(10)*.4+4):8
-        const valueTop=spec.methodOrder?top-clearance:top+size(10)+2
+        const valueTop=spec.kind==='bar'?top-clearance:top+size(10)+2
         label(`series-${j}-value-${i}`,format(value),xx,Math.max(valueTop,Math.min(bottom-size(10)*.3-1,y(value+(error??0))-clearance)),10,'center','series',0,j)
       }
-      if(spec.pointLabels?.[i]){const text=spec.pointLabels[i]!,half=textWidth(text,10)/2,upper=y(value+(error??0));if(half*2>right-left)throw new Error('点标注文字与字号过宽，请调整字号或标注');label(`series-${j}-label-${i}`,text,Math.max(left+half,Math.min(right-half,xx)),Math.max(top+size(10)+2,Math.min(bottom-size(10)*.3-1,upper-10<top+size(10)+2?y(value-(error??0))+size(10)+5:upper-10)),10,'center','annotation')}
+      if(spec.pointLabels?.[i]){
+        const text=spec.pointLabels[i]!,half=textWidth(text,10)/2,upper=y(value+(error??0))
+        if(half*2>right-left)throw new Error('点标注文字与字号过宽，请调整字号或标注')
+        const baseline=spec.kind==='bar'?upper-clearance-(spec.showValues?labelStep:0)
+          :Math.max(top+size(10)+2,Math.min(bottom-size(10)*.3-1,upper-10<top+size(10)+2?y(value-(error??0))+size(10)+5:upper-10))
+        label(`series-${j}-label-${i}`,text,Math.max(left+half,Math.min(right-half,xx)),baseline,10,'center','annotation')
+      }
     }
     const pathsStart=figure.nodes.length
     path(`series-${j}-line`,points,'series',j,dash[j]);for(let at=0;at<errors.length;at+=120)path(`series-${j}-errors${at?`-${at/120}`:''}`,errors.slice(at,at+120),spec.methodOrder?'stat':'series',spec.methodOrder?undefined:j)
@@ -131,7 +138,21 @@ export function replaceDataChart(input:FigureDocument,containerId:string,spec:Da
   const oldIds=new Set(old.map(n=>n.id)),nextIds=new Set(newNodes.map(n=>n.id)),removed=new Set([...oldIds].filter(id=>!nextIds.has(id)))
   if(doc.edges.some(e=>removed.has(e.source)||removed.has(e.target))||doc.nodes.some(n=>[n.path?.start,n.path?.end].some(b=>b&&removed.has(b.nodeId))))throw new Error('新数据会移除仍有外部连接的图元，请先解除连接')
   if(doc.edges.some(e=>newNodes.some(n=>n.kind==='path'&&(n.id===e.source||n.id===e.target))))throw new Error('重绘将已连接的图元变为路径，请先解除连接')
-  doc.nodes=[...doc.nodes.filter(n=>!oldIds.has(n.id)),...newNodes];root.dataChart={spec:clone(spec),revision:root.dataChart.revision+1};root.title=spec.title
+  // Insert new marks before their next surviving neighbour, e.g. a restored bar below its
+  // error whiskers. Keep existing layers and manual annotations in the author's order.
+  const layers=new Map<string,FigureNode[]>()
+  let pending:FigureNode[]=[]
+  for(const mark of newNodes){
+    pending.push(mark)
+    if(spec.kind===root.dataChart.spec.kind&&oldIds.has(mark.id)){
+      layers.set(mark.id,pending)
+      pending=[]
+    }
+  }
+  const last=old.at(-1)
+  if(last)layers.set(last.id,[...(layers.get(last.id)??[]),...pending])
+  doc.nodes=last?doc.nodes.flatMap(node=>oldIds.has(node.id)?layers.get(node.id)??[]:[node]):[...doc.nodes,...newNodes]
+  root.dataChart={spec:clone(spec),revision:root.dataChart.revision+1};root.title=spec.title
   if(spec.kind!=='heatmap'){
     if(root.parentId===null)doc.style.paletteId=spec.paletteId
     else root.appearance={preset:root.appearance?.preset??'inherit',accent:root.appearance?.accent??'inherit',...root.appearance,paletteId:spec.paletteId}

@@ -23,13 +23,14 @@ export function parseChartTable(text:string,xMode:DataChartSpec['xMode'],kind:Da
   if(values.length<1||values.length>4)throw new Error('需要 1–4 个数值系列；误差列使用同名 _err 后缀')
   if(indexes.filter(c=>c.name.endsWith('_err')).some(c=>!values.some(v=>v.name===c.name.slice(0,-4))))throw new Error('每个 _err 列都必须有对应的数值系列')
   const x=body.map((r,i)=>{if(!r[0])throw new Error(`第 ${i+2} 行缺少横轴值`);return xMode==='numeric'?numeric(r[0],i+2)!:r[0]})
-  const series=values.map(c=>{const err=header.indexOf(`${c.name}_err`);return{name:c.name,values:body.map((r,i)=>numeric(r[c.index]!,i+2)),...(err>=0?{errors:body.map((r,i)=>numeric(r[err]!,i+2))}:{})}})
+  const series=values.map(c=>{const err=header.indexOf(`${c.name}_err`,1);return{name:c.name,values:body.map((r,i)=>numeric(r[c.index]!,i+2)),...(err>=0?{errors:body.map((r,i)=>numeric(r[err]!,i+2))}:{})}})
   const labelIndex=header.indexOf('_label')
   return{x,series,...(labelIndex>0?{pointLabels:body.map(row=>row[labelIndex]!)}:{pointLabels:undefined})}
 }
 export function chartTableText(spec:DataChartSpec){
   const quote=(v:string|number|null)=>v===null?'':/[\t\r\n"]/.test(String(v))?`"${String(v).replaceAll('"','""')}"`:String(v)
   const header=[spec.kind==='heatmap'?'Row':spec.kind==='boxplot'?'Sample':'X',...spec.series.flatMap(s=>[s.name,...(s.errors?[`${s.name}_err`]:[])]),...(spec.pointLabels?['_label']:[])]
+  while(header.includes(header[0]!,1))header[0]+='_'
   return[header,...spec.x.map((x,i)=>[x,...spec.series.flatMap(s=>[s.values[i]!,...(s.errors?[s.errors[i]!]:[])]),...(spec.pointLabels?[spec.pointLabels[i]!]:[])])].map(row=>row.map(quote).join('\t')).join('\n')
 }
 export function chartExample(kind:DataChartSpec['kind']):DataChartSpec{

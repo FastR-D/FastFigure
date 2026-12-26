@@ -19,6 +19,41 @@ import {defaultPublicationSettings} from './publicationContract'
 import {wrapChartText} from './chartText'
 
 describe('data-driven native experiment charts',()=>{
+  it('never reads the first column as an error series and reopens tables with reserved axis names',()=>{
+    expect(parseChartTable('Score_err,Score\n1,3\n2,4','numeric').series).toEqual([{name:'Score',values:[3,4]}])
+    for(const kind of ['line','bar','heatmap','boxplot'] as const){
+      const spec=chartExample(kind)
+      spec.series[0]!.name=kind==='heatmap'?'Row':kind==='boxplot'?'Sample':'X'
+      const restored=parseChartTable(chartTableText(spec),spec.xMode,kind)
+      expect(restored.x).toEqual(spec.x)
+      expect(restored.series).toEqual(spec.series)
+    }
+  })
+  it('paints restored bars behind their error whiskers and keeps manual notes on top',()=>{
+    const old=chartExample('bar')
+    old.series[0]!.values[0]=null
+    old.series[0]!.errors![0]=null
+    const doc=componentDocument(buildDataChart(old))
+    doc.nodes.push({id:'author-note',kind:'text',label:'Author note',parentId:'stage',x:200,y:120,width:120,height:30})
+    const {document}=reviseChartData(doc,'stage',chartExample('bar'),true)
+    const keys=document.nodes.map(n=>n.chart?.key)
+    expect(keys.indexOf('series-0-point-0')).toBeGreaterThan(-1)
+    expect(keys.indexOf('series-0-point-0')).toBeLessThan(keys.indexOf('series-0-errors'))
+    expect(document.nodes.at(-1)?.id).toBe('author-note')
+  })
+  it('separates bar annotations, values and error whiskers even at the top bound',()=>{
+    const spec={...chartExample('bar'),x:['A','B'],series:[{name:'Score',values:[2,4],errors:[.5,1]}],pointLabels:['First','Last'],showValues:true,yMax:5}
+    for(const methodOrder of [spec.x,undefined]){
+      const {figure}=buildDataChart({...spec,methodOrder})
+      const mark=(key:string)=>figure.nodes.find(n=>n.chart?.key===key)!
+      const errors=pathPoints(figure,mark('series-0-errors'))
+      for(const i of [0,1]){
+        const annotation=mark(`series-0-label-${i}`),value=mark(`series-0-value-${i}`)
+        expect(annotation.y+annotation.height).toBeLessThan(value.y)
+        expect(value.y+value.height).toBeLessThan(errors[i*6]!.y)
+      }
+    }
+  })
   it('reflows font-dependent chart labels across renderers without changing observations, and refuses unreadable density rather than shrinking text',()=>{
     for(const kind of ['line','heatmap','boxplot'] as const){
       const original=chartExample(kind),before=clone(original),asset=buildDataChart({...original,fontFamily:'MiSans',fontSize:16}),labels=asset.figure.nodes.filter(node=>node.kind==='text')
