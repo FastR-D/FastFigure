@@ -9,7 +9,7 @@ import (
 func (a *App) userRecords(w http.ResponseWriter, r *http.Request, u User) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/user/records/"), "/")
 	kind := parts[0]
-	if kind != "components" && kind != "styles" && kind != "preferences" {
+	if kind != "components" && kind != "styles" && kind != "preferences" && kind != "reference-clips" {
 		problem(w, 400, "记录类型无效")
 		return
 	}

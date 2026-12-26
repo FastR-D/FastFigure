@@ -73,9 +73,17 @@ CREATE TABLE IF NOT EXISTS product_checkpoints (
  created_by text NOT NULL REFERENCES product_users(id), source text NOT NULL CHECK(source IN ('manual','auto','pre_restore')), snapshot jsonb NOT NULL, summary jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS product_user_records (
- user_id text NOT NULL REFERENCES product_users(id), kind text NOT NULL CHECK(kind IN ('components','styles','preferences')), id text NOT NULL,
+ user_id text NOT NULL REFERENCES product_users(id), kind text NOT NULL CONSTRAINT product_user_records_kind_v2_check CHECK(kind IN ('components','styles','preferences','reference-clips')), id text NOT NULL,
  revision integer NOT NULL DEFAULT 1, data jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id,kind,id)
 );
+-- Upgrade the original inline check once. Retain existing collections and revisions.
+DO $migration$
+BEGIN
+ IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='product_user_records'::regclass AND conname='product_user_records_kind_check') THEN
+  ALTER TABLE product_user_records DROP CONSTRAINT product_user_records_kind_check,
+   ADD CONSTRAINT product_user_records_kind_v2_check CHECK(kind IN ('components','styles','preferences','reference-clips'));
+ END IF;
+END $migration$;
 CREATE INDEX IF NOT EXISTS product_comments_project ON product_comment_threads(project_id,created_at);
 CREATE INDEX IF NOT EXISTS product_checkpoints_project ON product_checkpoints(project_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS product_project_members_user ON product_project_members(user_id);

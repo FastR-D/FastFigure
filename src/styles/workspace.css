@@ -171,6 +171,12 @@ svg { flex-shrink: 0; }
 .reference-overlay { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
 .reference-overlay > img { position:absolute; max-width:none; user-select:none; pointer-events:none; }
 .reference-panel .fastui-field { min-width:0; }
+.reference-clips, .reference-guide-fields, .reference-clip-item { display:grid; gap:8px; min-width:0; overflow-wrap:anywhere; }
+.reference-guide-fields .fastui-field { display:grid; gap:4px; min-width:0; font-size:12px; }
+.reference-clips h2 { font-size:13px; margin:0; }
+.reference-clip-item { padding:12px 0; border-top:1px solid var(--color-border); font-size:12px; }
+.reference-clip-item img { display:block; object-fit:contain; width:100%; max-height:128px; }
+.reference-clip-actions { display:flex; flex-wrap:wrap; gap:6px; }
 .reference-panel .fastui-textarea { width:100%; resize:vertical; }
 .reference-panel .fastui-button { white-space:normal; }
 .reference-original-cache { display:grid; gap:8px; padding:12px; border:1px solid var(--color-border); border-radius:8px; }

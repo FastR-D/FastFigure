@@ -31,6 +31,12 @@ onBeforeUnmount(release)
     <Text v-if="uses.length" class="muted-caption">采用说明由模型提供，请核对实际图片与结果。</Text>
     <Box v-for="({info,use},i) in entries" :key="`${info.index}:${info.id}:${info.sha256}:${info.purpose}`" class="reference-use-item">
       <Text>{{ runId?`图 ${info.index} · `:'' }}{{ referencePurposeLabels[info.purpose] }} · {{ info.title }}</Text>
+      <Text v-if="info.origin" class="muted-caption">裁自 {{ info.origin.fileName }} · {{ info.origin.quality==='original'?'原图':'预览图' }}</Text>
+      <Box v-if="info.guide" class="muted-caption">
+        <Text v-if="info.guide.borrow">借鉴 {{ info.guide.borrow }}</Text>
+        <Text v-if="info.guide.avoid">避开 {{ info.guide.avoid }}</Text>
+        <Text v-if="info.guide.target">用于 {{ info.guide.target }}</Text>
+      </Box>
       <Text v-if="info.generated" class="muted-caption">AI 视觉设计草稿 · 非实验依据</Text>
       <template v-if="use">
         <Text>{{ use.decision==='use'?'采用':'未采用' }}：{{ use.application }}</Text>

@@ -2,7 +2,7 @@ import {assertAssistantEdit,validEditSelection} from '../core/assistantScope'
 import {syncCloudPreference} from './syncCloudPreference'
 import {privateCache} from '../core/privateCache'
 import {figureFetch,FigureEvents} from '../generation/api'
-import { selectedReferenceInputs,referenceSelectionSchema,type ReferenceSelection,type ReferencePurpose } from '../core/referenceInputs'
+import { defaultReferenceSelection,selectedReferenceInputs,referenceSelectionSchema,type ReferenceSelection,type ReferencePurpose } from '../core/referenceInputs'
 import { computed, ref, shallowRef, watch } from 'vue'
 import {applyFigurePreviewDelta} from '../core/figurePreview'
 import { z } from 'zod'
@@ -36,7 +36,7 @@ export function createHarness(editor: Editor,transport={fetch:figureFetch,events
   const models = ref({ codex: '', claude: '' })
   const selectedReferences=computed(()=>editor.figure.value.references.flatMap(ref=>{const choice=referenceSelections.value.find(r=>r.id===ref.id);return choice?[choice]:[]}))
   watch(()=>editor.figure.value.references.map(r=>r.id),ids=>{referenceSelections.value=referenceSelections.value.filter(r=>ids.includes(r.id))})
-  function toggleReference(id:string,on:boolean){if(!on){referenceSelections.value=referenceSelections.value.filter(r=>r.id!==id);return}if(!referenceSelections.value.some(r=>r.id===id))referenceSelections.value.push({id,purpose:'style'})}
+  function toggleReference(id:string,on:boolean){if(!on){referenceSelections.value=referenceSelections.value.filter(r=>r.id!==id);return}const image=editor.figure.value.references.find(r=>r.id===id);if(image&&!referenceSelections.value.some(r=>r.id===id))referenceSelections.value.push(defaultReferenceSelection(image))}
   function setReferencePurpose(id:string,purpose:ReferencePurpose){if(editor.assistantDataset.value&&purpose==='content'){error.value='数据选图只借鉴样式或构图，请选择对应用途';return}const item=referenceSelections.value.find(r=>r.id===id);if(item)item.purpose=purpose}
   const model = computed({ get: () => models.value[kind.value], set: (value: string) => { models.value[kind.value] = value } })
   const referenceSelections=ref<ReferenceSelection[]>([])

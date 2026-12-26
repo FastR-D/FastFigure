@@ -6,6 +6,7 @@ import { useEditor } from '../../composables/useEditor'
 import { findObject } from '../../core/geometry'
 import { readReferenceImage,readImageDraftBundle, resizeReference, wholeImage } from '../../core/references'
 import type { EvidenceRegion } from '../../core/model'
+import ReferenceClips from './ReferenceClips.vue'
 import ReferencePreview from './ReferencePreview'
 import OriginalImageCache from './OriginalImageCache.vue'
 import ImageDraftPanel from './ImageDraftPanel.vue'
@@ -13,7 +14,7 @@ import ImageDraftOriginView from './ImageDraftOriginView.vue'
 
 const editor = useEditor(), image = editor.activeReference
 const busy = ref(false), error = ref(''), region = editor.evidenceRegion
-const mode=ref<'import'|'draft'>('import')
+const mode=ref<'import'|'draft'|'clips'>('import'),capture=ref(false)
 watch(editor.imageDraftPlan,plan=>{if(plan)mode.value='draft'},{immediate:true})
 const generatedOrigin=computed(()=>editor.figure.value.imageDrafts?.find(d=>d.runId===image.value?.generated?.runId))
 const destination=ref<'new'|'current'>('new')
@@ -63,8 +64,9 @@ function regionChange(field: keyof EvidenceRegion, event: Event) {
 
 <template>
   <Box class="library-body reference-panel">
-    <Box class="library-tabs"><Button size="xs" :aria-pressed="mode==='import'" @click="mode='import'">导入与重绘</Button><Button size="xs" :aria-pressed="mode==='draft'" @click="mode='draft'">AI 图像草稿</Button></Box>
+    <Box class="library-tabs"><Button size="xs" :aria-pressed="mode==='import'" @click="mode='import'">导入与重绘</Button><Button size="xs" :aria-pressed="mode==='clips'" @click="capture=false;mode='clips'">参考片段</Button><Button size="xs" :aria-pressed="mode==='draft'" @click="mode='draft'">AI 图像草稿</Button></Box>
     <ImageDraftPanel v-if="mode==='draft'" />
+    <ReferenceClips v-else-if="mode==='clips'" :key="String(capture)" :capture="capture" @back="mode='import'" />
     <template v-else>
     <Text class="panel-description">导入论文插图，手工对照绘制，或交给助手重建。</Text>
     <Field><Text>{{ busy ? '正在处理图片…' : '添加参考图' }}</Text><TextField type="file" accept="image/png,image/jpeg,image/webp" :disabled="busy" aria-label="导入参考图" @change="importImage" /></Field>
@@ -91,11 +93,13 @@ function regionChange(field: keyof EvidenceRegion, event: Event) {
         <Text class="muted-caption">区域：{{ Math.round(region.x * 100) }}%, {{ Math.round(region.y * 100) }}% · {{ Math.round(region.width * 100) }}% × {{ Math.round(region.height * 100) }}%</Text>
         <Disclosure><DisclosureTrigger size="xs">精确设置区域（%）</DisclosureTrigger><Box class="position-grid"><Field v-for="(label, key) in {x:'X',y:'Y',width:'宽度',height:'高度'}" :key="key"><Text>{{ label }}</Text><TextField type="number" min="0" max="100" step="0.1" :value="Math.round(region[key] * 10000) / 100" :aria-label="`来源区域${label}百分比`" @change="regionChange(key, $event)" /></Field></Box></Disclosure>
         <Button variant="quiet" size="xs" @click="region = { ...wholeImage }">使用整张图片</Button>
+        <Button v-if="!image.generated&&!image.clip" size="xs" @click="capture=true;mode='clips'">保存选区为参考片段</Button>
+        <Text v-if="image.clip" class="muted-caption">裁自 {{ image.clip.origin.fileName }} · {{ image.clip.guide.borrow }}</Text>
         <Text class="reference-selected">{{ object ? `关联对象：${'label' in object ? object.label : object.title}` : '先在画布选择一个节点或容器' }}</Text>
         <Button :disabled="!object" variant="primary" @click="bind"><Icon name="connect" />{{ linked ? '更新对象来源区域' : '关联到当前对象' }}</Button>
         <Button v-if="linked" variant="quiet" @click="editor.clearEvidence">解除对象来源关联</Button>
       </Box>
-      <Box class="library-tip"><Icon name="info" /><Text>原图用于重建与核对，来源和区域随图元入库；SVG 和 draw.io 仅导出重绘结果。</Text></Box>
+      <Box class="library-tip"><Icon name="info" /><Text>原图用于重建与核对，来源和区域随图元入库；投稿 SVG 仅导出重绘结果，可编辑源文件可能保留工程数据。</Text></Box>
       <Button variant="danger" @click="editor.removeReference(image.id)"><Icon name="trash" />移除当前参考图</Button>
     </template>
     <Box v-else class="empty-state"><Icon name="image" /><Text>先导入一张图，再从组件库搭建可编辑结构。</Text></Box>

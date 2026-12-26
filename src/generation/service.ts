@@ -182,7 +182,7 @@ export class HarnessService {
       input.styleReference=adoptedComposition.styleReference?clone(adoptedComposition.styleReference):undefined
       input.catalogue=clone(parent.compositionInputs.catalogue)
       if(source.repositoryRecall)repositoryRecall={...clone(source.repositoryRecall),fromPlanRunId:parent.id}
-      input.referenceInputs=(source.referenceInputs??[]).map(r=>({id:r.id,purpose:r.purpose}))
+      input.referenceInputs=(source.referenceInputs??[]).map(r=>({id:r.id,purpose:r.purpose,...(r.guide?{guide:{...r.guide}}:{})}))
     }
     let canvasBaseline=input.figure,refinement:HarnessTurn['refinement']
     if(input.refineFromRunId){

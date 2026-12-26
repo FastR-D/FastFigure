@@ -23,6 +23,7 @@ import type {RecipeUpdateResult} from '../core/recipeUpdate'
 import { createComponentLibrary } from './useComponentLibrary'
 import {createComponentRepository} from './useComponentRepository'
 import type {ComponentSnapshot} from '../core/componentRepository'
+import {createReferenceClips} from './useReferenceClips'
 import {createStyleLibrary} from './useStyleLibrary'
 import {applyStyleAsset,type StyleAsset} from '../core/styleAsset'
 import {mergeImageDrafts,type ImageDraftOrigin} from '../core/imageDraftContract'
@@ -75,6 +76,8 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
   const evidenceRegion = ref<EvidenceRegion>({ ...wholeImage })
   const library = createComponentLibrary()
   const repository=createComponentRepository()
+  let clipLibrary:ReturnType<typeof createReferenceClips>|undefined
+  function referenceClips(){return clipLibrary??=createReferenceClips()}
   const styleLibrary=createStyleLibrary(),styleDialog=ref<{kind:'capture'}|{kind:'edit';id:string}|{kind:'plan';record:CompositionRecord}|null>(null)
   const libraryTab = ref<'basic' | 'recipes' | 'templates' | 'charts' | 'benchmarks'>('basic')
   const chartDialog=ref<{kind?:'line'|'bar'|'scatter'|'heatmap'|'boxplot';containerId?:string}|null>(null)
@@ -601,7 +604,7 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
     notice.value = '已关联原图区域，存为组件时会保留来源'; return true
   }
   function clearEvidence() { update(doc => { const object = findObject(doc, selectedId.value); if (object) delete object.evidence }) }
-  return { handTool,selectTool,leftPanelOpen,rightPanelOpen,commandOpen,manipulating,clipboard,styleClipboard,copySelection,pasteSelection,duplicateSelection,copyStyle,pasteStyle,reorderSelection,setRotation,toggleLocked,toggleVisible,updateEdgeLabel,setEdgeRouting,editEdgeLabel,edgeLabelFocus,connectObjects,quickAdd,matchSize,snapToGrid,spacePan,fitTarget,fitSelection,deleteSelection:removeSelected,writable,syncState,reloadCloud,checkpointDraft,resolveConflict,dispose,selectedEdgePoint,dragEdgePoint,setEdgePoint,removeEdgePoint,figure, root, currentContainer, activeStyle, selectedId, selectedIds, selectedNode, selectedEdge, selectedContainer, selectedObjects, canGroup, activePanel, library,repository,styleLibrary,styleDialog,assistantStyle,applySavedStyle,useSavedStyle, libraryTab, assetDialog,recipeDialogId,applyRecipePreview,componentCapture,openComponentCapture, chartDialog,chartDataImportOpen,assistantDataset,layoutDialogOpen, vectorImportOpen, routes, blockedRoutes,
+  return { handTool,selectTool,leftPanelOpen,rightPanelOpen,commandOpen,manipulating,clipboard,styleClipboard,copySelection,pasteSelection,duplicateSelection,copyStyle,pasteStyle,reorderSelection,setRotation,toggleLocked,toggleVisible,updateEdgeLabel,setEdgeRouting,editEdgeLabel,edgeLabelFocus,connectObjects,quickAdd,matchSize,snapToGrid,spacePan,fitTarget,fitSelection,deleteSelection:removeSelected,writable,syncState,reloadCloud,checkpointDraft,resolveConflict,dispose,selectedEdgePoint,dragEdgePoint,setEdgePoint,removeEdgePoint,figure, root, currentContainer, activeStyle, selectedId, selectedIds, selectedNode, selectedEdge, selectedContainer, selectedObjects, canGroup, activePanel, library,repository,styleLibrary,referenceClips,styleDialog,assistantStyle,applySavedStyle,useSavedStyle, libraryTab, assetDialog,recipeDialogId,applyRecipePreview,componentCapture,openComponentCapture, chartDialog,chartDataImportOpen,assistantDataset,layoutDialogOpen, vectorImportOpen, routes, blockedRoutes,
     connectMode, connectionSource, zoom, viewReset,textCheckOpen,arrowDrawMode,arrowEditId,arrowPointCount,arrowFinishRequest,setZoom,fitCanvas,nudgeSelection,showGrid, saved, storageError, notice, past, future, nodeCount, select, selectAll, selectRegion,
     addNode,addContainer, insertComponent,libraryDrag,dropLibraryItem,setCanvasSize, setStyle,applyTheme, setAccent, inheritAppearance, setLabel, update, move, moveSelection, beginDrag, endDrag, cancelDrag, setPosition, setSize, resize, alignSelection,
     arrangeSelection, applyLayout, materialEdit,calloutOpen,panelLayoutOpen,detailInsetOpen, applyPanels, publicationOpen, setPublication, scaleDialogId, applyScale, groupSelection, ungroupSelection, removeSelected, undo, redo, save, importProject, newProject, toggleConnect,

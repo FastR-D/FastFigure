@@ -16,7 +16,7 @@ export function resizeReference(image: ReferenceImage, width: number): Rect {
 }
 export function referenceSource(image: ReferenceImage, region: EvidenceRegion): ComponentSource {
   return { title: image.title, reference: image.citation || image.fileName,...(image.generated?{generated:{...image.generated}}:{}),
-    image: { sha256: image.sha256, fileName: image.fileName, width: image.pixelWidth, height: image.pixelHeight, region: evidenceRegionSchema.parse(region) } }
+    image: { ...(image.clip?{origin:image.clip.origin}:{}),sha256: image.sha256, fileName: image.fileName, width: image.pixelWidth, height: image.pixelHeight, region: evidenceRegionSchema.parse(region) } }
 }
 export async function readGeneratedReference(file:File,origin:ImageDraftOrigin,area:Rect){
   const image=await readReferenceImage(file,area)
