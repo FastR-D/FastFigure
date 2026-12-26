@@ -17,3 +17,19 @@ it('updates automatic provenance, keeps citations and ignores a late read after 
   expect(form.dataSource.value).toBe('Author, table 2')
   expect(form.pending.value).toBe(false)
 })
+
+it('invalidates automatic file metadata on manual changes without reparsing user notes',async()=>{
+  const seen:(string|undefined)[]=[]
+  const form=useChartImport('用户导入文件：A.csv',(_,name,previous)=>seen.push(name,previous))
+  const upload=(file:File)=>form.file({target:{files:[file]}} as unknown as Event)
+  await upload(new File(['data'],'B.tsv'))
+  await upload(new File([new Uint8Array([255])],'bad.csv'))
+  expect(form.fileError.value).toBeTruthy()
+  expect(form.fileLine.value).toContain('B.tsv')
+  form.citation.value='用户导入文件：citation only'
+  form.changeTable('revised')
+  expect(seen).toEqual(['B.tsv','A.csv',undefined,'B.tsv'])
+  expect(form.fileLine.value).toBe('')
+  expect(form.citation.value).toBe('用户导入文件：citation only')
+  expect(form.fileError.value).toBe('')
+})

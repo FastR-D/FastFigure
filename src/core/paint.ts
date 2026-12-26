@@ -23,10 +23,14 @@ export function pathFill(style:FigureDocument['style'],visual:FigureNode['visual
 export function recolorChartSeries(doc:FigureDocument,paletteId:string) {
   const palette=paletteById.get(paletteId)
   if(!palette)throw new Error('未知配色方案')
+  for(const container of doc.containers){
+    const count=container.dataChart?.spec.methodOrder?.length
+    if(count&&new Set(palette.colors.slice(0,count)).size<count)throw new Error('所选配色无法区分全部方法，请使用颜色更多的方案')
+  }
   for(const container of doc.containers)if(container.dataChart&&container.dataChart.spec.kind!=='heatmap')container.dataChart.spec.paletteId=paletteId
   for(const node of doc.nodes){
     if(node.chart?.role!=='series'||node.chart.series===undefined)continue
-    const color=palette.colors[node.chart.series%palette.colors.length]!
+    const color=palette.colors[(node.chart.methodIndex??node.chart.series)%palette.colors.length]!
     for(const channel of node.chart.channels){if(channel==='text')node.textStyle={...node.textStyle,color};else {node.visual={...node.visual,[channel]:color};delete node.visual[channel==='fill'?'fillGradient':'strokeGradient']}}
   }
 }

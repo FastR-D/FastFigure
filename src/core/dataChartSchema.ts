@@ -10,6 +10,7 @@ const value=z.number().finite().min(-1e12).max(1e12),singleLine=z.string().trim(
 export const dataChartSpecSchema=z.object({
   ...chartTypographyFields,
   plotArea:chartPlotAreaSchema.optional(),
+  methodOrder:z.array(label).min(2).max(12).optional(),
   version:z.literal(1),dataPreparation:chartPreparedSourceSchema.optional(),kind:z.enum(['line','bar','scatter','heatmap','boxplot']),xMode:z.enum(['numeric','category']),
   title:singleLine.min(1).max(80),xLabel:singleLine.max(40),yLabel:singleLine.max(40),
   x:z.array(z.union([value,label])).min(2).max(80),
@@ -24,6 +25,11 @@ export const dataChartSpecSchema=z.object({
   origin:z.enum(['example','user']),paletteId:z.string().min(1).max(120),
 }).strict().superRefine((s,ctx)=>{
   const problem=(message:string)=>ctx.addIssue({code:'custom',message})
+  if(s.methodOrder){
+    const methods=new Set(s.methodOrder)
+    if(s.kind!=='bar'||s.series.length!==1)problem('按方法配色仅适用于单系列柱状图，请先解除方法配色')
+    if(methods.size!==s.methodOrder.length||methods.size!==s.x.length||s.x.some(name=>!methods.has(String(name))))problem('方法名称或数量已改变，请重新匹配方法配色或恢复系列配色')
+  }
   if(s.plotArea){
     const width=s.plotArea.right-s.plotArea.left,height=s.plotArea.bottom-s.plotArea.top
     if(s.kind==='heatmap'){

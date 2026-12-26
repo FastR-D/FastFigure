@@ -88,6 +88,7 @@ describe('data-driven native experiment charts',()=>{
     mark.visual!.fill='#ff1133'
     legend.label='Ours*'
     value.label='obsolete'
+    doc.nodes.push({id:'author-note',kind:'text',label:'Author note',parentId:'stage',x:200,y:120,width:120,height:30})
     const before=clone(doc)
     const swapped=clone(old)
     swapped.series.reverse()
@@ -99,6 +100,7 @@ describe('data-driven native experiment charts',()=>{
     const {document,formatted}=reviseChartData(doc,'stage',next,true)
     expect(doc).toEqual(before)
     expect(formatted).toBeGreaterThanOrEqual(2)
+    expect(document.nodes.at(-1)).toEqual(before.nodes.at(-1))
     expect(document.nodes.find(n=>n.id===mark.id)).toMatchObject({chart:{key:'series-1-point-2'},visual:{fill:'#ff1133'}})
     expect(document.nodes.find(n=>n.id===value.id)?.label).toBe('84')
     expect(document.nodes.find(n=>n.id===legend.id)?.label).toBe('Ours*')

@@ -45,7 +45,7 @@ export function nodeSizeLimits(kind:NodeKind,units=1){
 }
 export const textStyleSchema = z.object({ family: importedFontName.optional(), size: z.number().min(1).max(256).optional(), bold: z.boolean().optional(),weight:z.number().int().min(1).max(1000).optional(), italic: z.boolean().optional(),letterSpacing:z.number().min(-32).max(128).optional(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), align: z.enum(['left','center','right']).optional() })
 export type TextStyle = z.infer<typeof textStyleSchema>
-export const chartMarkSchema=z.object({role:z.enum(['series','axis','grid','stat','heat','band','annotation','frame']),series:z.number().int().min(0).max(11).optional(),channels:z.array(z.enum(['fill','stroke','text'])).max(3).default([]),key:z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/).optional()})
+export const chartMarkSchema=z.object({methodIndex:z.number().int().min(0).max(11).optional(),role:z.enum(['series','axis','grid','stat','heat','band','annotation','frame']),series:z.number().int().min(0).max(11).optional(),channels:z.array(z.enum(['fill','stroke','text'])).max(3).default([]),key:z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/).optional()})
 const paletteIdSchema = z.string().max(120).refine(id => paletteById.has(id), '未知配色方案')
 const linearSchema=z.tuple([z.number().finite().min(-128).max(128),z.number().finite().min(-128).max(128),z.number().finite().min(-128).max(128),z.number().finite().min(-128).max(128)]).refine(m=>Math.abs(m[0]*m[3]-m[1]*m[2])>1e-8,'变换矩阵不能退化')
 const metricScaleSchema=z.number().finite().min(.05).max(16)

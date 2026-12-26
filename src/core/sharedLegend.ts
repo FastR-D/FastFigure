@@ -22,6 +22,7 @@ function inventory(figure:FigureDocument,containerId:string){
   const root=figure.containers.find(c=>c.id===containerId)
   if(!root?.dataChart)throw new Error('源图表已不存在或不再保留数据配置')
   const spec=root.dataChart.spec
+  if(spec.methodOrder)throw new Error('按方法配色的柱形由横轴方法名标识，不使用系列共享图例')
   if(!['line','bar','scatter'].includes(spec.kind))throw new Error('折线、柱状、散点使用系列图例；热图和箱线保留自己的色标 / 分组标签')
   if(root.reconstruction||root.parametric||root.structureOrigin)throw new Error('源图表存在其他受管理结构')
   if(!opaque(figure,root.id))throw new Error('源图表或祖先容器改变了整体透明度，不能保证共享图例与数据标记的实际编码一致')

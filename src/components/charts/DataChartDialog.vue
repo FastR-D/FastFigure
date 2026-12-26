@@ -28,10 +28,26 @@ const heatmap=computed(()=>form.value.kind==='heatmap'),colorMin=ref<string|numb
 const xMin=ref<string|number>(form.value.xMin?.toString()??''),xMax=ref<string|number>(form.value.xMax?.toString()??''),scaleOptions=[{value:'linear',label:'线性'},{value:'log10',label:'log10 对数'}]
 const boxplot=computed(()=>form.value.kind==='boxplot'),rawConfirmed=ref(form.value.boxplot?.sampleMeaning==='raw-observations')
 const keepEdits=ref(true)
-const {changeTable,file,fileLine,citation,dataSource,reset,pending,fileError}=useChartImport(form.value.dataSource,text=>{
-  if(form.value.origin==='example')form.value.note=''
+const methodSources=computed(()=>editor.figure.value.containers.flatMap(c=>
+  c.id!==context.containerId&&c.dataChart?.spec.methodOrder?[{id:c.id,title:c.title,spec:c.dataChart.spec}]:[]))
+function setMethods(source?:DataChartSpec){
+  try{
+    const data=parseChartTable(table.value,'category','bar')
+    const methods=source?.methodOrder??data.x.map(String)
+    if(data.series.length!==1||methods.length!==data.x.length||!data.x.every(label=>methods.includes(String(label))))throw new Error('请使用单系列柱状图，并核对横轴方法名与来源图一致')
+    form.value.methodOrder=[...methods]
+    if(source)form.value.paletteId=source.paletteId
+    error.value=''
+  }catch(e){error.value=message(e)}
+}
+function resetMethods(){delete form.value.methodOrder;error.value=''}
+const {changeTable,file,fileLine,citation,dataSource,reset,pending,fileError}=useChartImport(form.value.dataSource,(text,filename)=>{
+  // Editing a single cell of an example must not make the remaining synthetic data look measured.
+  if(filename){
+    if(form.value.origin==='example')form.value.note=''
+    form.value.origin='user'
+  }
   table.value=text
-  form.value.origin='user'
   form.value.errorLabel=''
   rawConfirmed.value=false
 })
@@ -57,7 +73,7 @@ const state=computed(()=>{
 const previewRoot=computed(()=>state.value.replacement?.document.containers.find(c=>c.id===context.containerId)),insertionProblem=computed(()=>{if(!state.value.asset)return '';try{instantiateComponent(editor.figure.value,state.value.asset,editor.currentContainer.value.id);return ''}catch(e){return message(e)}})
 const publication=computed(()=>state.value.asset&&editor.figure.value.publication?checkPublication(scaleComponent(state.value.asset,context.containerId?container?.metricScale??1:1).figure,editor.figure.value.publication):null)
 function close(){editor.chartDialog.value=null}
-function changeKind(value:string){form.value.kind=value as DataChartSpec['kind'];if(value==='bar'){form.value.xMode='category';form.value.xScale='linear';form.value.yScale='linear';xMin.value='';xMax.value='';yMin.value='';yMax.value=''};if(value==='scatter')form.value.xMode='numeric'}
+function changeKind(value:string){if(value!=='bar')resetMethods();form.value.kind=value as DataChartSpec['kind'];if(value==='bar'){form.value.xMode='category';form.value.xScale='linear';form.value.yScale='linear';xMin.value='';xMax.value='';yMin.value='';yMax.value=''};if(value==='scatter')form.value.xMode='numeric'}
 function changeXMode(value:string){form.value.xMode=value as DataChartSpec['xMode'];if(value==='category'){form.value.xScale='linear';xMin.value='';xMax.value=''}}
 function loadExample(next:DataChartSpec){reset(next.dataSource);next={...next,fontFamily:form.value.fontFamily,fontSize:form.value.fontSize};form.value=next;table.value=chartTableText(next);rawConfirmed.value=next.boxplot?.sampleMeaning==='raw-observations';xMin.value='';xMax.value='';yMin.value='';yMax.value='';colorMin.value='';colorMax.value='';colorCenter.value='';error.value=''}
 function example(){loadExample(chartExample(form.value.kind))}
@@ -73,12 +89,14 @@ function apply(){if(stale.value){error.value='工程已变化，请关闭后重�
     <Header><Box><Heading>{{ context.containerId?'编辑图表数据':'从实验数据绘图' }}</Heading><Text class="muted-caption">坐标轴、图例、点线与误差棒均为可编辑矢量图元。</Text></Box><IconButton icon="close" label="关闭图表编辑" @click="close" /></Header>
     <ModalBody>
       <Box class="data-chart-dialog-grid">
-      <Box class="data-chart-preview"><Text class="section-eyebrow">{{ form.origin==='example'?'示例数据':'自填数据' }} · {{ state.asset?.figure.nodes.length??0 }} 个生成图元</Text><FigureRenderer v-if="state.replacement&&previewRoot" :figure="state.replacement.document" :viewport="previewRoot" :show-document-title="false" /><AssetPreview v-else-if="state.asset" :asset="state.asset" /><Text v-else class="panel-description">数据有效后显示预览。</Text><Text v-if="state.error" role="alert" class="error-text">{{ state.error }}</Text><Field v-if="context.containerId" class="checkbox-field"><TextField v-model="keepEdits" type="checkbox" aria-label="沿用图表手调样式" /><Text>沿用匹配图元的手调样式和图例别名</Text></Field>
+      <Box class="data-chart-preview">
+        <Text class="section-eyebrow">{{ form.origin==='example'?'示例数据':'自填数据' }} · {{ state.asset?.figure.nodes.length??0 }} 个生成图元</Text><FigureRenderer v-if="state.replacement&&previewRoot" :figure="state.replacement.document" :viewport="previewRoot" :show-document-title="false" /><AssetPreview v-else-if="state.asset" :asset="state.asset" /><Text v-else class="panel-description">数据有效后显示预览。</Text><Text v-if="state.error" role="alert" class="error-text">{{ state.error }}</Text><Field v-if="context.containerId" class="checkbox-field"><TextField v-model="keepEdits" type="checkbox" aria-label="沿用图表手调样式" /><Text>沿用匹配图元的手调样式和图例别名</Text></Field>
         <Text v-if="context.containerId" class="muted-caption">数值、刻度和误差棒重新计算。系列相同时默认沿用原顺序，取消勾选可按新表重绘。热图按新数据着色。</Text>
         <Box v-if="state.replacement" class="muted-caption">
           <Text>重绘 {{ state.replacement.generated }} 个图元 · 迁移 {{ state.replacement.formatted }} 处手调 · 保留 {{ state.replacement.preserved }} 个额外对象</Text>
           <Text v-if="state.replacement.added.length||state.replacement.removed.length" role="status">系列变化，请核对配色与图例。新增 {{ state.replacement.added.join('、')||'无' }}，移除 {{ state.replacement.removed.join('、')||'无' }}。</Text>
-        </Box><Text v-if="insertionProblem&&!context.containerId" class="placement-message">{{ insertionProblem }}</Text><ChartAxesSummary v-if="state.axes" :axes="state.axes" /><BoxplotSummary v-if="state.boxplot" :report="state.boxplot" /></Box>
+        </Box><Text v-if="insertionProblem&&!context.containerId" class="placement-message">{{ insertionProblem }}</Text><ChartAxesSummary v-if="state.axes" :axes="state.axes" /><BoxplotSummary v-if="state.boxplot" :report="state.boxplot" />
+</Box>
       <Box class="data-chart-fields">
         <Box v-if="form.plotArea" class="material-actions"><Text class="muted-caption">此图已固定绘图区；改字号或标签后若放不下，可恢复自动布局再重新对齐。</Text><Button size="xs" @click="delete form.plotArea">恢复自动绘图区</Button></Box>
         <Box class="data-chart-two-fields"><Field><Text>图表字体</Text><Select :value="form.fontFamily??'MiSans'" :options="fontOptions" aria-label="图表字体" @change="form.fontFamily=$event as DataChartSpec['fontFamily']" /></Field><Field><Text>基准字号</Text><TextField :model-value="form.fontSize??10" @update:model-value="form.fontSize=Number($event)" type="number" min="8" max="36" step="1" aria-label="图表基准字号" /></Field></Box>
@@ -95,7 +113,19 @@ function apply(){if(stale.value){error.value='工程已变化，请关闭后重�
         <template v-else><Field><Text>色标标题 / 单位</Text><TextField v-model="form.valueLabel" maxlength="40" aria-label="热图色标标题" /></Field><Box class="data-chart-two-fields"><Field><Text>色标最小值（留空自动）</Text><TextField v-model="colorMin" type="number" step="any" aria-label="热图色标最小值" /></Field><Field><Text>色标最大值（留空自动）</Text><TextField v-model="colorMax" type="number" step="any" aria-label="热图色标最大值" /></Field></Box><Field v-if="heatmapPaletteById.get(form.paletteId)?.mode==='diverging'"><Text>发散中心（留空为 0）</Text><TextField v-model="colorCenter" type="number" step="any" aria-label="热图色标中心" /></Field></template>
         <Box v-if="boxplot" class="boxplot-settings"><Field class="checkbox-field"><TextField v-model="rawConfirmed" type="checkbox" aria-label="确认箱线图原始观测" /><Text>这些列是逐次原始观测，未使用均值或分位数代替</Text></Field><Text class="muted-caption">固定采用 type 7 线性插值四分位数，须线取 1.5×IQR 范围内最远观测；不做置信区间或显著性检验。</Text><Field class="checkbox-field"><TextField v-model="form.showSamples" type="checkbox" aria-label="显示全部原始样本点" /><Text>叠加全部原始点（关闭后仍显示全部离群点）</Text></Field></Box><Box class="data-chart-two-fields"><Field class="checkbox-field"><TextField v-model="form.grid" type="checkbox" aria-label="图表辅助网格" /><Text>{{ heatmap?'单元格分隔':'辅助网格' }}</Text></Field><Field class="checkbox-field"><TextField v-model="form.showValues" type="checkbox" aria-label="图表数值标签" /><Text>{{ form.kind==='line'?'末点数值':form.kind==='scatter'?'各点数值':heatmap?'单元格数值':boxplot?'中位数标签':'柱形数值' }}</Text></Field></Box>
         <Field><Text>{{ heatmap?'数值色阶':'配色' }}</Text><Select :value="form.paletteId" :options="palettes" aria-label="图表配色" @change="changePalette" /></Field><Text class="muted-caption">{{ heatmap?'色阶与原始数值绑定，画板分类配色不会改变热图色值。':'也可插入后从左侧配色 Tab 换色，系列和图例同步。' }}</Text>
+        <Box v-if="form.kind==='bar'" class="method-color-controls">
+          <Text class="muted-caption">单系列柱状图可按横轴的方法名称固定配色。换表重排行后同名方法保留颜色，使用横轴标签识别方法。</Text>
+          <Box class="material-actions">
+            <Button size="xs" @click="setMethods()">{{ form.methodOrder?'按当前方法重新匹配':'按方法名固定配色' }}</Button>
+            <Button v-if="form.methodOrder" size="xs" @click="resetMethods">恢复系列配色</Button>
+          </Box>
+          <Text v-if="form.methodOrder" class="muted-caption">颜色顺序 · {{ form.methodOrder.join(' → ') }}</Text>
+          <Box v-if="methodSources.length" class="material-actions">
+            <Button v-for="item in methodSources" :key="item.id" size="xs" variant="quiet" @click="setMethods(item.spec)">沿用 {{ item.title }} 的方法配色</Button>
+          </Box>
+        </Box>
         <Field><Text>图下注释</Text><TextField v-model="form.note" maxlength="100" aria-label="图表注释" /></Field><Text v-if="fileLine" class="muted-caption" style="overflow-wrap:anywhere">{{ fileLine }}</Text><Field><Text>来源补充（换表时保留，请核对）</Text><TextArea v-model="citation" rows="2" maxlength="500" aria-label="实验数据来源" /></Field>
+        <Text v-if="form.origin==='example'" class="muted-caption">手动改表示例仍标记为示意数据。全部替换并核对后，可切换为用户填写的数据。</Text>
         <Field><Text>数据标记</Text><Select :value="form.origin" :options="[{value:'example',label:'示例 / 示意数据'},{value:'user',label:'用户填写的数据'}]" aria-label="图表数据标记" @change="form.origin=$event as DataChartSpec['origin']" /></Field>
         <Field v-if="!context.containerId"><Text>插入缩放 %</Text><TextField v-model.number="percent" type="number" min="10" max="125" step="5" aria-label="数据图表插入缩放" /></Field>
       </Box>

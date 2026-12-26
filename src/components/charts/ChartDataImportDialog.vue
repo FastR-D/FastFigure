@@ -14,11 +14,13 @@ const table=ref(previous?[previous.columns,...previous.rows].map(row=>row.map(qu
 const visualizationGoal=ref(previous?.visualizationGoal??'')
 const preparation=ref<ChartPreparation|undefined>(previous?.preparation),rowColumns=ref(['c0']),groupColumns=ref(['c1']),valueColumn=ref('c2'),errorColumn=ref('none'),unbound=ref(false)
 const sampleMeaning=ref(previous?.sampleMeaning??'unspecified')
-const {changeTable,file,fileLine,citation,dataSource,reset,pending,fileError}=useChartImport(previous?.dataSource??'',(text,filename)=>{
+const {changeTable,file,fileLine,citation,dataSource,reset,pending,fileError}=useChartImport(previous?.dataSource??'',(text,filename,previousFile)=>{
   table.value=text
-  if(origin.value==='example')note.value=''
-  if(filename)name.value=filename.slice(0,80)
-  origin.value='user'
+  if(filename){
+    if(origin.value==='example')note.value=''
+    origin.value='user'
+    name.value=filename.slice(0,80)
+  }else if(previousFile&&name.value===previousFile.slice(0,80))name.value='导入数据'
   sampleMeaning.value='unspecified'
   errorLabel.value=''
   errorColumn.value='none'
