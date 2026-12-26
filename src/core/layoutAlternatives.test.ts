@@ -21,7 +21,9 @@ describe('editable layout comparison',()=>{
   it('does not duplicate an identical preview or modify a locked layer',()=>{
     const doc=createExample()
     doc.nodes=doc.nodes.slice(0,1);doc.edges=[]
-    expect(layoutAlternatives(parseDocument(doc),'stage',defaultLayoutOptions)).toHaveLength(1)
+    const choices=layoutAlternatives(parseDocument(doc),'stage',defaultLayoutOptions)
+    expect(choices).toHaveLength(1)
+    expect(choices[0]!.title).toBe('同层纵排')
     doc.nodes[0]!.locked=true
     expect(()=>layoutAlternatives(doc,'stage',defaultLayoutOptions)).toThrow('锁定')
   })

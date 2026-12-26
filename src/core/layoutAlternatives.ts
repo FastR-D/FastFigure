@@ -10,10 +10,10 @@ function geometry(result: LayoutResult) {
 function alternative(options:LayoutOptions,result:LayoutResult){
   const routes=routeFigure(result.document)
   const blocked=[...routes.values()].filter(r=>r.status==='blocked').length
-  const grid=options.mode==='grid'
+  const grid=options.mode==='grid',singleRank=result.levels.at(-1)?.groupCount===1
   return {options,result,routes,blocked,
-    title:grid?`并排对照 · ${options.columns} 列`:options.direction==='right'?'横向流程':'纵向流程',
-    detail:grid?'按原图阅读顺序排列，方便比较不同分支。':'按已有连接分层，方便跟随处理顺序。'}
+    title:grid?`网格对照 · ${options.columns} 列`:singleRank?(options.direction==='right'?'同层纵排':'同层横排'):options.direction==='right'?'横向流程':'纵向流程',
+    detail:grid?'按原图阅读顺序排列，方便比较不同分支。':singleRank?'同一层按原有位置排列，保留已有连接。':'按已有连接分层，方便跟随处理顺序。'}
 }
 
 /** Compare native layouts from one immutable graph. No inferred relationships or model calls. */

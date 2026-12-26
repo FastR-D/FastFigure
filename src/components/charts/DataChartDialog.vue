@@ -125,7 +125,7 @@ function apply(){if(stale.value){error.value='工程已变化，请关闭后重�
           </Box>
         </Box>
         <Field><Text>图下注释</Text><TextField v-model="form.note" maxlength="100" aria-label="图表注释" /></Field><Text v-if="fileLine" class="muted-caption" style="overflow-wrap:anywhere">{{ fileLine }}</Text><Field><Text>来源补充（换表时保留，请核对）</Text><TextArea v-model="citation" rows="2" maxlength="500" aria-label="实验数据来源" /></Field>
-        <Text v-if="form.origin==='example'" class="muted-caption">手动改表示例仍标记为示意数据。全部替换并核对后，可切换为用户填写的数据。</Text>
+        <Text v-if="form.origin==='example'" class="muted-caption">手动修改示例表后仍保留示意标记。全部替换并核对后，可切换为用户填写的数据。</Text>
         <Field><Text>数据标记</Text><Select :value="form.origin" :options="[{value:'example',label:'示例 / 示意数据'},{value:'user',label:'用户填写的数据'}]" aria-label="图表数据标记" @change="form.origin=$event as DataChartSpec['origin']" /></Field>
         <Field v-if="!context.containerId"><Text>插入缩放 %</Text><TextField v-model.number="percent" type="number" min="10" max="125" step="5" aria-label="数据图表插入缩放" /></Field>
       </Box>

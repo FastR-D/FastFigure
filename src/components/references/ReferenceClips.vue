@@ -92,7 +92,7 @@ function restoreFile(event:Event){
       </Box>
     </template>
     <Disclosure>
-<DisclosureTrigger size="xs">片段库备份与导入</DisclosureTrigger>
+      <DisclosureTrigger size="xs">片段库备份与导入</DisclosureTrigger>
       <Text class="muted-caption">备份含裁片和出处，最多 3.6 MB。导入时保留库内同图的原有要求。</Text>
       <Button size="xs" :disabled="!library.assets.value.length" @click="backup">导出片段库</Button>
       <TextField type="file" accept=".json,application/json" aria-label="导入参考片段库" :disabled="disabled" @change="restoreFile" />
