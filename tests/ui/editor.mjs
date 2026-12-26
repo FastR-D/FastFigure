@@ -146,7 +146,7 @@ export async function checkEditor({ page, results, saveProject, undo, choose, pa
     const svg = readFileSync(path, 'utf8');
     assert(svg.includes('Human annotation'));
     assert(svg.includes('MiSans'));
-    assert(svg.includes('<metadata'));
+    assert(!svg.includes('<metadata'));
     assert(!svg.includes('data-hit-layer')&&!svg.includes('data-marker-halo'));
     assert(svg.includes('width="182mm" height="112.84mm"'));assert(svg.includes('viewBox="0 0 1000 620"'));
     await checkProjectImport({page,results,saveProject},edited);

@@ -10,7 +10,7 @@ import { buildDataChart,replaceDataChart } from './dataChart'
 import { clone,createBlank,rootContainer } from './model'
 import { captureComponent,componentDocument,scaleComponent } from './assets'
 import { configureChartAsset } from './chartTool'
-import { exportSvg } from './svg'
+import { exportSvg,exportPublicationSvg } from './svg'
 import { importSvg } from './svgImport'
 
 const metadata={name:'Repeated runs',origin:'example' as const,sampleMeaning:'raw-observations' as const,errorLabel:'',note:'Development data',dataSource:'Authored'}
@@ -98,11 +98,15 @@ describe('reviewable long-table preparation with original-source binding',()=>{
     expect(()=>parseChartRecommendationResponse(response({...prepare(),sampleMeaning:'raw-observations'}),createBlank(),raw)).toThrow('字段映射契约')
   })
   it('retains raw long-table lineage through style tools, added notes, capture, scaling and SVG metadata',()=>{
-    const result=parseChartRecommendationResponse(response(ready()),createBlank(),preparedChartDataset(trace())),spec=rootContainer(result.figure!).dataChart!.spec,asset=scaleComponent(buildDataChart(spec),.75)
+    const original=trace()
+    original.source.rows[0]![3]='NOT_DRAWN_247'
+    const result=parseChartRecommendationResponse(response(ready()),createBlank(),preparedChartDataset(original)),spec=rootContainer(result.figure!).dataChart!.spec,asset=scaleComponent(buildDataChart(spec),.75)
     asset.figure.nodes.push({id:'owner-note',parentId:'stage',kind:'text',label:'Owner note',x:12,y:320,width:100,height:14});const saved=clone(asset),styled=configureChartAsset(asset,{showSamples:false,showValues:true,paletteId:'figureforge-tableau10'})
-    expect(asset).toEqual(saved);expect(styled.use.preparation).toEqual(trace());expect(rootContainer(styled.asset.figure).dataChart!.spec.dataPreparation).toEqual(spec.dataPreparation);expect(styled.asset.figure.nodes.some(n=>n.label==='Owner note')).toBe(true)
+    expect(asset).toEqual(saved);expect(styled.use.preparation).toEqual(original);expect(rootContainer(styled.asset.figure).dataChart!.spec.dataPreparation).toEqual(spec.dataPreparation);expect(styled.asset.figure.nodes.some(n=>n.label==='Owner note')).toBe(true)
     expect(()=>configureChartAsset(asset,{dataPreparation:undefined})).toThrow()
     const doc=componentDocument(styled.asset),captured=captureComponent(doc,'stage','Saved'),svg=exportSvg(doc),roundtrip=importSvg(svg,{fileName:'pivot.svg',sha256:createHash('sha256').update(svg).digest('hex'),parseXml:s=>new DOMParser().parseFromString(s,'image/svg+xml') as unknown as Document}).asset.figure
+    expect(exportPublicationSvg(doc)).not.toMatch(/<metadata|dataPreparation|NOT_DRAWN_247/)
+    expect(svg).toContain('NOT_DRAWN_247')
     expect(rootContainer(captured.figure).dataChart!.spec.dataPreparation).toEqual(spec.dataPreparation);expect(rootContainer(roundtrip).dataChart).toEqual(rootContainer(doc).dataChart)
     expect(replaceDataChart(doc,'stage',{...rootContainer(doc).dataChart!.spec,title:'Another title'}).document.nodes.some(n=>n.label==='Owner note')).toBe(true)
   })

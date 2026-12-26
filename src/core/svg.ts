@@ -1,4 +1,4 @@
-import {exportSelection,type ExportOptions} from './exportOptions.ts'
+import {exportSelection,vectorSize,type ExportOptions} from './exportOptions.ts'
 import {isVisible} from './geometry.ts'
 import {paperThemeDefaults} from './paperThemeTokens.ts'
 import {richTextElements} from './richText.ts'
@@ -347,14 +347,46 @@ function serialize(item: SvgElement | string): string {
   if (typeof item === 'string') return escapeXml(item)
   return `<${item.tag}${Object.entries(item.attrs ?? {}).map(([k, v]) => ` ${k}="${escapeXml(String(v))}"`).join('')}>${(item.children ?? []).map(serialize).join('')}</${item.tag}>`
 }
+/** Keep the editable variant for explicit source downloads and native round trips only. */
 export function exportSvg(doc: FigureDocument,options:ExportOptions={}) {
   const selection=exportSelection(doc,options)
   if(selection.ids)return exportSceneSvg(doc,selection.frame,selection.frame.width,selection.frame.height,false,options)
-  const frame=outputFrame(doc),publication=doc.publication,number=(value:number)=>Number(value.toFixed(6)),width=publication?`${number(publication.widthMm)}mm`:frame.width,height=publication?`${number(publication.widthMm*frame.height/frame.width)}mm`:frame.height
+  const frame=outputFrame(doc),publication=doc.publication,{width,height}=vectorSize(doc,frame)
   return '<?xml version="1.0" encoding="UTF-8"?>\n' + serialize(el('svg', {
     xmlns: 'http://www.w3.org/2000/svg', width, height,
     viewBox: `${frame.x} ${frame.y} ${frame.width} ${frame.height}`, 'font-family': fontStack(doc.style.fontFamily),style:'font-synthesis:weight style',
   }, [el('title', {}, [doc.title]), el('metadata', {}, [JSON.stringify({ ...doc, references: [] })]), ...(!options.transparent?[el('rect', { width:doc.canvas.width, height:doc.canvas.height, fill: '#fff' })]:[]), ...createScene(doc,publication?.showTitle??!isPaperStyle(doc.style))]))
+}
+
+/** Serialize the drawing only. Never include source tables, editor fields or tooltip text.
+ * Definition IDs may contain user-assigned names. Remap them and their references together. */
+export function exportPublicationSvg(doc:FigureDocument,options:ExportOptions={}) {
+  const {frame,ids}=exportSelection(doc,options)
+  const {width,height}=vectorSize(doc,frame,!!ids)
+  const names=new Map<string,string>()
+  const localId=(key:string)=>{
+    if(!names.has(key))names.set(key,`fig-${names.size+1}`)
+    return names.get(key)!
+  }
+  function clean(item:SvgElement|string):SvgElement|string {
+    if(typeof item==='string')return item
+    const attrs:Record<string,string|number>={}
+    for(const [key,value] of Object.entries(item.attrs??{})){
+      if(key.startsWith('data-'))continue
+      if(key==='id')attrs.id=localId(String(value))
+      else if(typeof value==='string'&&value.startsWith('url(#')&&value.endsWith(')'))attrs[key]=`url(#${localId(value.slice(5,-1))})`
+      else attrs[key]=value
+    }
+    const children=item.children?.filter(child=>typeof child==='string'||child.tag!=='title').map(clean)
+    return el(item.tag,attrs,children)
+  }
+  const scene=createScene(doc,!ids&&(doc.publication?.showTitle??!isPaperStyle(doc.style)),undefined,ids)
+  if(!options.transparent)scene.unshift(el('rect',{...frame,fill:'#fff'}))
+  return serialize(el('svg',{
+    xmlns:'http://www.w3.org/2000/svg',width,height,
+    viewBox:`${frame.x} ${frame.y} ${frame.width} ${frame.height}`,
+    'font-family':fontStack(doc.style.fontFamily),style:'font-synthesis:weight style',
+  },scene.map(clean)))
 }
 
 /** Same scene as the editor, without metadata or interaction overlays; document title is opt-in. */

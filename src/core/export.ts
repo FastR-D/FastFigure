@@ -1,6 +1,6 @@
 import { clone, type FigureDocument } from './model'
-import {exportSelection,type ExportOptions} from './exportOptions'
-import {exportSvg} from './svg'
+import {exportSelection,vectorSize,type ExportOptions} from './exportOptions'
+import {exportPublicationSvg} from './svg'
 import { isPaperStyle } from './paperStyle'
 
 export function pngSize(doc: FigureDocument,options:ExportOptions={}) {
@@ -22,7 +22,7 @@ export function downloadFile(name: string, content: string | Blob, type: string)
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export async function copySvg(doc:FigureDocument,options:ExportOptions={}){await navigator.clipboard.writeText(exportSvg(doc,options))}
+export async function copySvg(doc:FigureDocument,options:ExportOptions={}){await navigator.clipboard.writeText(exportPublicationSvg(doc,options))}
 export async function copyPng(doc:FigureDocument,options:ExportOptions={}){
   if(typeof ClipboardItem==='undefined'||!navigator.clipboard?.write)throw new Error('此浏览器不支持复制 PNG，请下载文件')
   await navigator.clipboard.write([new ClipboardItem({'image/png':exportPng(doc,options)})])
@@ -30,7 +30,10 @@ export async function copyPng(doc:FigureDocument,options:ExportOptions={}){
 export function printVectorPdf(doc:FigureDocument,options:ExportOptions={}) {
   const {frame}=exportSelection(doc,options),popup=window.open('','_blank')
   if(!popup)throw new Error('请允许弹出打印窗口后重试')
-  const svg=exportSvg(doc,options).replace(/<\?xml[^>]*>\s*/, '')
-  popup.document.open();popup.document.write(`<!doctype html><html><head><title>FastFigure PDF</title><style>@page{size:${frame.width}px ${frame.height}px;margin:0}html,body{margin:0;padding:0;width:${frame.width}px;height:${frame.height}px}svg{display:block;width:100%;height:100%}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}</style></head><body>${svg}</body></html>`);popup.document.close()
+  const svg=exportPublicationSvg(doc,options)
+  const size=vectorSize(doc,frame,!!options.selectedIds?.length)
+  const width=typeof size.width==='number'?size.width+'px':size.width
+  const height=typeof size.height==='number'?size.height+'px':size.height
+  popup.document.open();popup.document.write(`<!doctype html><html><head><title>FastFigure PDF</title><style>@page{size:${width} ${height};margin:0}html,body{margin:0;padding:0;width:${width};height:${height}}svg{display:block;width:100%;height:100%}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}</style></head><body>${svg}</body></html>`);popup.document.close()
   return Promise.all([popup.document.fonts.ready,...Array.from(popup.document.images).map(image=>image.decode().catch(()=>undefined))]).then(()=>{popup.focus();popup.print()})
 }
