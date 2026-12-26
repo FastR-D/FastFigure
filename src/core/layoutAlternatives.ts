@@ -1,3 +1,4 @@
+import { AssistantScopeError } from './assistantScope'
 import { layoutContainer, LayoutSpaceError, type LayoutOptions, type LayoutResult } from './layout'
 import { routeFigure } from './routing'
 import type { FigureDocument } from './model'
@@ -34,8 +35,8 @@ export function layoutAlternatives(doc:FigureDocument,containerId:string,options
         if(alternatives.length===2)break
       }
     }catch(error){
-      if(!(error instanceof LayoutSpaceError))throw error
-      problem=error.message
+      if(!(error instanceof LayoutSpaceError || error instanceof AssistantScopeError))throw error
+      if(!problem || error instanceof AssistantScopeError)problem=error.message
     }
   }
   if(!alternatives.length)throw new Error(problem||'当前容器没有可用布局')

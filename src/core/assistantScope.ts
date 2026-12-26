@@ -1,13 +1,31 @@
 import { editableFigure } from './editableFigure.ts'
 import { sameFigureValue } from './figureDiff.ts'
 import { ancestors, isLocked } from './geometry.ts'
-import type { FigureDocument, FigureEdge } from './model.ts'
+import type { FigureDocument, FigureEdge, FigureNode } from './model.ts'
+
+export class AssistantScopeError extends Error {}
+
+// A leader is stored as a path node, but its bound ends are connections too.
+function connections(doc: FigureDocument) {
+  const result = new Map<string, FigureEdge | FigureNode>()
+  for (const edge of doc.edges) result.set(edge.id, edge)
+  for (const node of doc.nodes) if (node.path?.start || node.path?.end) result.set(node.id, node)
+  return result
+}
+
+function endpoints(link: FigureEdge | FigureNode) {
+  return 'source' in link ? [link.source, link.target] : [link.path?.start?.nodeId, link.path?.end?.nodeId]
+}
 
 /** A selection is pinned at request time. Canvas selection alone is only a hint. */
 export function validEditSelection(doc: FigureDocument, ids: readonly string[]) {
   const present = new Set([...doc.nodes, ...doc.containers, ...doc.edges].map(o => o.id))
-  return ids.length > 0 && ids.length === new Set(ids).size &&
-    ids.every(id => id !== 'stage' && present.has(id) && !isLocked(doc, id))
+  const links = connections(doc)
+  return ids.length > 0 && ids.length === new Set(ids).size && ids.every(id => {
+    const link = links.get(id)
+    return id !== 'stage' && present.has(id) && !isLocked(doc, id) &&
+      (!link || endpoints(link).every(target => !target || !isLocked(doc, target)))
+  })
 }
 
 export function assistantScopePrompt(doc: FigureDocument, ids?: readonly string[]) {
@@ -55,7 +73,7 @@ export function assertAssistantEdit(before: FigureDocument, after: FigureDocumen
     if (locks.length && isLocked(before, o.id)) locked.add(o.id)
     if (!ids || selected.has(o.id) || ancestors(before, o.id).some(id => selected.has(id))) allowed.add(o.id)
   }
-  const reject = (id: string): never => { throw new Error(`候选修改了选区外或锁定的对象「${id}」，请缩小修改范围或调整选区`) }
+  const reject = (id: string): never => { throw new AssistantScopeError(`候选修改了选区外或锁定的对象「${id}」，请缩小修改范围或调整选区`) }
   const old = new Map(objects.map(o => [o.id, o]))
   const next = new Map([...after.containers, ...after.nodes].map(o => [o.id, o]))
   for (const [id, o] of old) {
@@ -74,17 +92,14 @@ export function assertAssistantEdit(before: FigureDocument, after: FigureDocumen
     }
     if (!old.get(id)?.locked && !locked.has(id) && locks.length && isLocked(after, id)) reject(id)
   }
-  const previous = new Map(before.edges.map(e => [e.id, e]))
-  const current = new Map(after.edges.map(e => [e.id, e]))
-  const internal = (e: FigureEdge) => allowed.has(e.source) && allowed.has(e.target)
-  const touchesLock = (e: FigureEdge) => locked.has(e.source) || locked.has(e.target)
+  const previous = connections(before), current = connections(after)
   for (const id of new Set([...previous.keys(), ...current.keys()])) {
     const a = previous.get(id), b = current.get(id)
     if (sameFigureValue(a, b)) continue
-    if ((a && touchesLock(a)) || (b && touchesLock(b))) reject(id)
-    if (ids && (!a || !selected.has(id) || !b || a.source !== b.source || a.target !== b.target)) {
-      if ((a && !internal(a)) || (b && !internal(b))) reject(id)
-    }
+    const from = a ? endpoints(a) : [], to = b ? endpoints(b) : []
+    const targets = [...from, ...to].filter(target => target !== undefined)
+    if (targets.some(target => locked.has(target))) reject(id)
+    if (ids && (!selected.has(id) || !sameFigureValue(from, to)) && targets.some(target => !allowed.has(target))) reject(id)
   }
   checkOrder(before.nodes, after.nodes)
   checkOrder(before.containers, after.containers)

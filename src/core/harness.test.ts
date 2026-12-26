@@ -85,6 +85,46 @@ describe('Harness response validation and figure review', () => {
     expect(editor.figure.value).toEqual(createExample())
     harness.dispose()
   })
+  it('keeps the pinned selection on reconnect and clears a failed preview when the snapshot omits the scope',async()=>{
+    const {editor,harness}=setup(),before=createExample(),preview=candidate(),outside=candidate()
+    outside.nodes[1]!.label='Changed neighbor'
+    editor.figure.value=clone(before)
+    editor.assistantEditIds.value=['input']
+    harness.draft.value='Change only the input'
+    await harness.send()
+    const source=Source.all[0]!,timestamp=new Date().toISOString()
+    const previewDelta=createFigurePreviewDelta(before,preview)
+    source.event('proposal.preview',1,undefined,{previewDelta})
+    expect(harness.streamPreview.value).toEqual(preview)
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({id:runId,sessionId,status:'completed',content:'Edit input',baseFigure:before,canvasBaseline:before,summary:turn(),events:[
+      {sequence:1,sessionId,runId,timestamp,type:'proposal.preview',previewDelta},
+      {sequence:2,sessionId,runId,timestamp,type:'run.completed',proposal:outside},
+    ]}))
+    source.onerror?.()
+    await vi.waitFor(()=>expect(source.closed).toBe(true))
+    expect(harness.currentTurn.value?.editIds).toEqual(['input'])
+    expect(harness.error.value).toContain('选区外')
+    expect(harness.streamPreview.value).toBeNull()
+    expect(harness.streamProgress.value).toBe('')
+    expect(harness.proposal.value).toBeNull()
+    expect(harness.busy.value).toBe(false)
+    expect(editor.figure.value).toEqual(before)
+    harness.dispose()
+  })
+  it('does not leave the editor busy if a saved run fails scope checks during replay',async()=>{
+    const {harness}=setup(),summary=turn({editIds:['encoder']}),timestamp=summary.createdAt
+    await harness.newSession()
+    harness.turns.value=[summary]
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({id:runId,sessionId,status:'completed',content:summary.content,baseFigure:createExample(),canvasBaseline:createExample(),summary,events:[
+      {sequence:1,sessionId,runId,timestamp,type:'run.started'},
+      {sequence:2,sessionId,runId,timestamp,type:'run.completed',proposal:candidate()},
+    ]}))
+    await harness.inspectTurn(runId)
+    expect(harness.error.value).toContain('选区外')
+    expect(harness.locked.value).toBe(false)
+    expect(harness.proposal.value).toBeNull()
+    harness.dispose()
+  })
   it('never degrades a stale or locked pinned selection to ordinary drawing',async()=>{
     const {editor,harness}=setup()
     editor.figure.value=createExample()

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assertAssistantEdit } from './assistantScope.ts'
+import { assertAssistantEdit, validEditSelection } from './assistantScope.ts'
 import { applyFigurePatch, figurePatchKey } from './figurePatch.ts'
 import { FigurePatchStream } from './figurePatchStream.ts'
 import { harnessPrompt, harnessRunInputSchema, parseHarnessResponse } from './harness.ts'
@@ -55,6 +55,22 @@ describe('assistant edit boundaries',()=>{
     expect(()=>patch(doc,[{op:'add-node',node:{id:'c',label:'Elsewhere'}}],['panel'])).toThrow('选区外')
     const moved=clone(doc);moved.nodes[0]!.parentId='stage'
     expect(()=>assertAssistantEdit(doc,moved,['panel'])).toThrow('选区外')
+  })
+  it('protects both previous and new endpoints of bound paths just like semantic connections',()=>{
+    const path={arrow:'none',points:[{x:0,y:0},{x:1,y:1}]}
+    const free=patch(createExample(),[{op:'add-node',node:{id:'leader',kind:'path',x:250,y:430,width:30,height:30,path}}])
+    const attach={op:'update-node',id:'leader',changes:{path:{...path,end:{nodeId:'input',x:.5,y:.5}}}}
+    const remove={op:'remove',ids:['leader']}
+    expect(()=>patch(free,[attach],['leader'])).toThrow('选区外')
+    const attached=patch(free,[attach],['input','leader'])
+    expect(()=>patch(attached,[remove],['leader'])).toThrow('选区外')
+    expect(patch(attached,[remove],['input','leader']).nodes).toEqual(createExample().nodes)
+    attached.nodes[0]!.locked=true
+    expect(validEditSelection(attached,['e1'])).toBe(false)
+    expect(validEditSelection(attached,['leader'])).toBe(false)
+    expect(()=>patch(attached,[remove])).toThrow('锁定')
+    free.nodes[0]!.locked=true
+    expect(()=>patch(free,[attach])).toThrow('锁定')
   })
   it('guards locked descendants, ancestors, connections and implicit effects even without a selection',()=>{
     const doc=nested()

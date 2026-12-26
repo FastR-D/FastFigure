@@ -18,6 +18,16 @@ describe('editable layout comparison',()=>{
     }
     expect(doc).toEqual(before)
   })
+  it('retains valid alternatives when a different layout would move a locked node',()=>{
+    const doc=layoutContainer(createExample(),'stage',defaultLayoutOptions).document
+    doc.nodes[0]!.locked=true
+    const before=clone(doc)
+    const choices=layoutAlternatives(doc,'stage',{...defaultLayoutOptions,mode:'grid'})
+    expect(choices).toHaveLength(1)
+    expect(choices[0]!.options.mode).toBe('flow')
+    expect(choices[0]!.result.document).toEqual(before)
+    expect(doc).toEqual(before)
+  })
   it('does not duplicate an identical preview or modify a locked layer',()=>{
     const doc=createExample()
     doc.nodes=doc.nodes.slice(0,1);doc.edges=[]

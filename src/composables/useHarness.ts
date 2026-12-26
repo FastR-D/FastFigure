@@ -135,7 +135,11 @@ export function createHarness(editor: Editor,transport={fetch:figureFetch,events
   function clearSession() { clearTimeout(planTimer);repairPlan.value=null;planCanvasBaseline.value='';clearRun();clearCandidateRefinement();clearComposition(); turns.value = []; omittedTurns.value = 0 }
   function remember(turn: HarnessTurn) {
     const index = turns.value.findIndex(t => t.id === turn.id)
-    if (index >= 0) turns.value[index] = turn
+    if (index >= 0) {
+      // A replay or review response may omit the scope pinned when this request started.
+      const editIds = turns.value[index]!.editIds
+      turns.value[index] = editIds ? { ...turn, editIds } : turn
+    }
     else { turns.value.push(turn); if (turns.value.length > 50) { turns.value.shift(); omittedTurns.value++ } }
   }
   function receive(raw: unknown) {
@@ -177,6 +181,17 @@ export function createHarness(editor: Editor,transport={fetch:figureFetch,events
     if (turn && event.type.startsWith('run.') && event.type !== 'run.started') turn.finishedAt = event.timestamp
     if (event.type.startsWith('run.') && event.type !== 'run.started') { streamPreview.value=null;streamProgress.value='';cancelling.value = false; disconnect() }
   }
+  function failReplay(reason: unknown) {
+    error.value = reason instanceof Error ? reason.message : '无法恢复运行记录'
+    runStatus.value = 'failed'
+    streamPreview.value = null; streamProgress.value = ''; cancelling.value = false
+    proposal.value = null; reviewFigure.value = null
+    if (currentTurn.value) {
+      currentTurn.value.status = 'failed'; currentTurn.value.error = error.value
+      currentTurn.value.hasProposal = false
+    }
+    disconnect()
+  }
   function follow(id: string) {
     disconnect()
     const stream = new transport.events(`/api/harness/runs/${id}/events?after=${lastSequence}`)
@@ -193,11 +208,7 @@ export function createHarness(editor: Editor,transport={fetch:figureFetch,events
         remember(run.summary)
         for (const event of run.events) receive(event)
       } catch (e) {
-        if (source === stream) {
-          error.value = (e as Error).message; runStatus.value = 'failed'
-          if (currentTurn.value) { currentTurn.value.status = 'failed'; currentTurn.value.error = error.value }
-          disconnect()
-        }
+        if (source === stream) failReplay(e)
       } finally { recovering = false }
     }
     stream.onmessage = event => {
@@ -216,8 +227,10 @@ export function createHarness(editor: Editor,transport={fetch:figureFetch,events
     clearCandidateRefinement()
     runId.value = run.id; userContent.value = run.content; reviewBase.value = run.baseFigure;reviewBaseline.value=run.canvasBaseline; baseline.value = JSON.stringify(run.canvasBaseline)
     if(planRunning.value)planCanvasBaseline.value=baseline.value
-    for (const event of run.events) receive(event)
-    if (run.status === 'running') follow(run.id)
+    try {
+      for (const event of run.events) receive(event)
+      if (run.status === 'running') follow(run.id)
+    } catch (e) { failReplay(e); throw e }
   }
   async function inspectTurn(id: string) {
     if (locked.value || loading.value || id === runId.value) return
