@@ -5,14 +5,15 @@ import {imageDraftBundleSchema,type ImageDraftOrigin} from './imageDraftContract
 
 export const wholeImage: EvidenceRegion = { x: 0, y: 0, width: 1, height: 1 }
 export function fitReference(image: Pick<ReferenceImage, 'pixelWidth' | 'pixelHeight'>, area: Rect): Rect {
-  const scale = Math.min(area.width / image.pixelWidth, area.height / image.pixelHeight)
-  const width = image.pixelWidth * scale, height = image.pixelHeight * scale
+  const maxWidth = Math.min(area.width, 2000), maxHeight = Math.min(area.height, 2000)
+  const scale = Math.min(maxWidth / image.pixelWidth, maxHeight / image.pixelHeight)
+  const width = Math.min(maxWidth, image.pixelWidth * scale), height = Math.min(maxHeight, image.pixelHeight * scale)
   return { x: area.x + (area.width - width) / 2, y: area.y + (area.height - height) / 2, width, height }
 }
 export function resizeReference(image: ReferenceImage, width: number): Rect {
   const maximum = Math.min(2000, 2000 * image.pixelWidth / image.pixelHeight)
-  width = Math.max(1, Math.min(maximum, width))
-  return { ...image.placement, width, height: width * image.pixelHeight / image.pixelWidth }
+  width = Math.min(maximum, width > 0 ? width : 1)
+  return { ...image.placement, width, height: Math.min(2000, width * image.pixelHeight / image.pixelWidth) }
 }
 export function referenceSource(image: ReferenceImage, region: EvidenceRegion): ComponentSource {
   return { title: image.title, reference: image.citation || image.fileName,...(image.generated?{generated:{...image.generated}}:{}),

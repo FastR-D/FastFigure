@@ -8,15 +8,23 @@ export function cloudLibrary<T>(kind:'components'|'styles'|'reference-clips',ass
  const user=activeUser.value?.id,ready=ref(!user)
  const saving=ref(false)
  let revision=0,desired:T[]|undefined,conflicted=false
+ let canMigrate=kind!=='reference-clips'
  const path=`/api/user/records/${kind}/collection`
  const identity=()=>activeUser.value?.id===user
  async function hydrate(){if(!user||!identity())return;ready.value=false;try{
   const rows=await productAPI<{id:string;revision:number;data:unknown}[]>(`/api/user/records/${kind}`)
   if(!identity())return
   const record=rows.find(r=>r.id==='collection')
-  if(record){assets.value=parse(record.data);revision=record.revision;try{cache(assets.value)}catch{/* Optional warm cache. */}}
-  else if(assets.value.length){const next=await productAPI<{revision:number}>(path,mutation('PUT',{revision:0,data:{version:1,assets:assets.value}}));revision=next.revision}
-  conflicted=false;ready.value=true;error.value=''
+  if(!record&&canMigrate&&assets.value.length){
+   const next=await productAPI<{revision:number}>(path,mutation('PUT',{revision:0,data:{version:1,assets:assets.value}}))
+   if(!identity())return
+   revision=next.revision
+  }else{
+   assets.value=record?parse(record.data):[]
+   revision=record?.revision??0
+   try{cache(assets.value)}catch{/* Optional warm cache. */}
+  }
+  canMigrate=false;conflicted=false;ready.value=true;error.value=''
  }catch(e){error.value='云端素材库读取失败：'+(e as Error).message}}
  async function flush(){if(saving.value||!ready.value||conflicted||!identity())return;saving.value=true
   try{while(desired&&identity()){const snapshot=desired;desired=undefined;try{const next=await productAPI<{revision:number}>(path,mutation('PUT',{revision,data:{version:1,assets:snapshot}}));revision=next.revision;error.value=''}catch(e){desired??=snapshot;conflicted=true;error.value='素材同步失败，当前草稿已保留。请导出备份后重新加载云端素材库：'+(e as Error).message;break}}}finally{saving.value=false}}

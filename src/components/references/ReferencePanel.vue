@@ -4,6 +4,7 @@ import { Box, Button, Disclosure, DisclosureTrigger, Field, Heading, Select, Tex
 import { ErrorMessage, Icon } from '../ui'
 import { useEditor } from '../../composables/useEditor'
 import { findObject } from '../../core/geometry'
+import { maxCanvasSize } from '../../core/canvasContract'
 import { readReferenceImage,readImageDraftBundle, resizeReference, wholeImage } from '../../core/references'
 import type { EvidenceRegion } from '../../core/model'
 import ReferenceClips from './ReferenceClips.vue'
@@ -44,11 +45,13 @@ function textChange(field: 'title' | 'citation', event: Event) {
   if (field === 'title' && !input.value.trim()) { input.value = image.value.title; return }
   editor.editReference(image.value.id, { [field]: input.value.trim() })
 }
+function displayWidth(width:number) { return width < 1 ? width : Math.round(width) }
 function placementChange(field: 'x' | 'y' | 'width', event: Event) {
   const input = event.target as HTMLInputElement, value = Number(input.value)
   if (!image.value || !Number.isFinite(value)) return
-  const placement = field === 'width' ? resizeReference(image.value, value) : { ...image.value.placement, [field]: Math.max(-2000, Math.min(2000, value)) }
-  editor.editReference(image.value.id, { placement }); input.value = String(Math.round(image.value.placement[field]))
+  const placement = field === 'width' ? resizeReference(image.value, value) : { ...image.value.placement, [field]: Math.max(-maxCanvasSize, Math.min(maxCanvasSize, value)) }
+  editor.editReference(image.value.id, { placement })
+  input.value = String(field === 'width' ? displayWidth(image.value.placement.width) : Math.round(image.value.placement[field]))
 }
 function bind() { if (!editor.bindEvidence(region.value)) error.value = editor.notice.value }
 function regionChange(field: keyof EvidenceRegion, event: Event) {
@@ -82,7 +85,7 @@ function regionChange(field: keyof EvidenceRegion, event: Event) {
       <Field v-if="editor.referenceMode.value === 'overlay'"><Box class="field-heading"><Text>参考图透明度</Text><Text>{{ Math.round(editor.referenceOpacity.value * 100) }}%</Text></Box><TextField v-model.number="editor.referenceOpacity.value" type="range" min="0.05" max="0.85" step="0.05" aria-label="参考图透明度" /></Field>
       <Box v-if="editor.referenceMode.value === 'overlay'" class="reference-placement">
         <Box class="position-grid"><Field><Text>X</Text><TextField type="number" :value="Math.round(image.placement.x)" aria-label="参考图 X 位置" @change="placementChange('x', $event)" /></Field><Field><Text>Y</Text><TextField type="number" :value="Math.round(image.placement.y)" aria-label="参考图 Y 位置" @change="placementChange('y', $event)" /></Field></Box>
-        <Field><Text>宽度（等比缩放）</Text><TextField type="number" min="1" max="2000" :value="Math.round(image.placement.width)" aria-label="参考图宽度" @change="placementChange('width', $event)" /></Field>
+        <Field><Text>宽度（等比缩放）</Text><TextField type="number" min="0" max="2000" step="any" :value="displayWidth(image.placement.width)" aria-label="参考图宽度" @change="placementChange('width', $event)" /></Field>
         <Button @click="editor.fitActiveReference"><Icon name="fit" />适配当前容器</Button>
       </Box>
       <Field><Text>来源名称</Text><TextField :key="image.id + '-title'" :value="image.title" maxlength="100" aria-label="参考图来源名称" @change="textChange('title', $event)" /></Field>

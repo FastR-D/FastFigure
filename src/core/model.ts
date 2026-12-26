@@ -75,8 +75,8 @@ export const referenceImageSchema = z.object({
   fileName: z.string().min(1).max(200), sha256: z.string().regex(/^[a-f0-9]{64}$/),
   pixelWidth: z.number().int().positive().max(2400), pixelHeight: z.number().int().positive().max(2400),
   dataUrl: z.string().max(600_000).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
-  placement: z.object({ x: z.number().finite().min(-2000).max(2000), y: z.number().finite().min(-2000).max(2000),
-    width: z.number().min(1).max(2000), height: z.number().positive().max(2000) }),
+  placement: z.object({ x: z.number().finite().min(-maxCanvasSize).max(maxCanvasSize), y: z.number().finite().min(-maxCanvasSize).max(maxCanvasSize),
+    width: z.number().positive().max(2000), height: z.number().positive().max(2000) }),
 }).refine(r => Math.abs(r.placement.width / r.placement.height - r.pixelWidth / r.pixelHeight) < 0.001, '参考图必须等比缩放').refine(r=>!r.generated||r.generated.sha256===r.sha256,'AI 草稿图片指纹不符').refine(r=>!r.generated||!r.clip,'AI 草稿请使用独立的草稿来源记录')
 export type ReferenceImage = z.infer<typeof referenceImageSchema>
 export const componentRecipeSchema = z.object({

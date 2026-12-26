@@ -49,7 +49,6 @@ export async function captureReferenceClip(doc:FigureDocument,id:string,region:E
 
 export function placeReferenceClip(asset:ReferenceClip,area:Rect){
   const extension=asset.dataUrl.split(';')[0]!.slice('data:image/'.length)
-  const size=Math.min(1,2000/Math.max(area.width,area.height))
-  const placement=fitReference(asset,{...area,width:area.width*size,height:area.height*size})
+  const placement=fitReference(asset,area)
   return referenceImageSchema.parse({...asset,id:`ref-${crypto.randomUUID()}`,fileName:`clip-${asset.sha256.slice(0,12)}.${extension}`,placement})
 }

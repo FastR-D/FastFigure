@@ -42,6 +42,27 @@ describe('cloud editor persistence',()=>{
  })
 })
 describe('cloud library migration',()=>{
+ it('reloads a deleted clip collection after a conflict without uploading the rejected draft',async()=>{
+  activeUser.value={id:'u',name:'U',email:'',subject:'u',role:'user',enabled:true}
+  const assets=ref<string[]>([]),error=ref('')
+  const fetch=vi.fn<typeof globalThis.fetch>()
+   .mockResolvedValueOnce(Response.json([{id:'collection',revision:4,data:{assets:['old']}}]))
+   .mockResolvedValueOnce(Response.json({error:'Conflict'},{status:409}))
+   .mockResolvedValueOnce(Response.json([]))
+   .mockResolvedValueOnce(Response.json({revision:1}))
+  vi.stubGlobal('fetch',fetch)
+  const cloud=cloudLibrary('reference-clips',assets,error,value=>(value as {assets:string[]}).assets,()=>{})
+  await vi.waitFor(()=>expect(cloud.ready.value).toBe(true))
+  assets.value=['draft']
+  cloud.persist(assets.value)
+  await vi.waitFor(()=>expect(error.value).toContain('素材同步失败'))
+  await cloud.reload()
+  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(assets.value).toEqual([])
+  cloud.persist(['fresh'])
+  await vi.waitFor(()=>expect(cloud.saving.value).toBe(false))
+  expect(JSON.parse(fetch.mock.calls[3]![1]!.body as string)).toMatchObject({revision:0,data:{assets:['fresh']}})
+ })
  it('migrates a warm cache only when the collection is absent and survives cache write failure',async()=>{
   activeUser.value={id:'u',name:'U',email:'',subject:'u',role:'user',enabled:true};const assets=ref([{id:'legacy'}]),error=ref('')
   const fetch=vi.fn(async(_url:string,init?:RequestInit)=>Response.json(init?.method==='PUT'?{revision:1}:[]));vi.stubGlobal('fetch',fetch)

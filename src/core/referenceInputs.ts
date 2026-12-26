@@ -37,11 +37,12 @@ export function defaultReferenceSelection(image:Pick<ImageSource,'id'|'clip'>):R
 export function selectedReferenceInputs(input:SelectionInput):ReferenceInputInfo[]{
   if(input.referenceInputs!==undefined&&input.referenceId)throw new Error('请用多图选择或单张参考入口，不能同时指定两种图片选择')
   if(input.task){if(input.referenceInputs?.length)throw new Error('重建和视觉审阅使用固定来源，不能附加普通多参考图');return[]}
-  const selections:ReferenceSelection[]=input.referenceInputs??(input.referenceId?[{id:input.referenceId,purpose:'style' as const}]:[])
+  const selections:(ReferenceSelection|{id:string})[]=input.referenceInputs??(input.referenceId?[{id:input.referenceId}]:[])
   if(selections.length>3||new Set(selections.map(r=>r.id)).size!==selections.length)throw new Error('最多选择 3 张不同的参考图')
-  return selections.map((selection,i)=>{
-    const ref=input.figure.references.find(r=>r.id===selection.id)
+  return selections.map((request,i)=>{
+    const ref=input.figure.references.find(r=>r.id===request.id)
     if(!ref)throw new Error('所选参考图已不在当前工程，请重新选择')
+    const selection='purpose' in request?request:defaultReferenceSelection(ref)
     if(input.chartData&&selection.purpose==='content')throw new Error('数据选图只借鉴样式或构图，请调整参考图用途；数值与分组以数据附件为准')
     const guide=selection.guide??ref.clip?.guide
     return referenceInputInfoSchema.parse({...(guide&&Object.values(guide).some(Boolean)?{guide}:{}),...(ref.clip?{origin:ref.clip.origin}:{}),index:i+1,id:ref.id,title:ref.title,purpose:selection.purpose,citation:ref.citation,fileName:ref.fileName,sha256:ref.sha256,...(ref.generated?{generated:ref.generated}:{}),width:ref.pixelWidth,height:ref.pixelHeight})

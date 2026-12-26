@@ -18,6 +18,17 @@ const origin={sha256:'a'.repeat(64),fileName:'study.png',region,quality:'preview
 const clip:ReferenceClip={title:'Decoder reference',citation:'Study Fig 2',pixelWidth:1,pixelHeight:1,dataUrl,sha256:digest,clip:{purpose:'layout',guide,origin}}
 
 describe('personal reference clips',()=>{
+  it('centers clips on a large stage and in containers beyond the preview pixel limit',()=>{
+    const stage={x:0,y:0,width:4096,height:3072}
+    expect(placeReferenceClip(clip,stage).placement).toEqual({x:1048,y:536,width:2000,height:2000})
+    const inset={x:3024,y:2400,width:760,height:600}
+    expect(placeReferenceClip(clip,inset).placement).toEqual({x:3104,y:2400,width:600,height:600})
+  })
+  it('keeps thin vertical crops inside their target even below one display pixel',()=>{
+    const image=placeReferenceClip({...clip,pixelWidth:3,pixelHeight:2000},{x:0,y:0,width:1000,height:620})
+    expect(image.placement.width).toBeCloseTo(.93)
+    expect(image.placement.height).toBe(620)
+  })
   it('saves a bounded crop, without the original bytes, and preserves the exact region and file identity',async()=>{
     const doc=createExample()
     doc.references=[{id:'ref',title:'Paper',citation:'Study Fig 2',fileName:'study.png',sha256:origin.sha256,pixelWidth:200,pixelHeight:100,dataUrl:'data:image/png;base64,SEVMTE8=',placement:{x:10,y:10,width:200,height:100}}]
@@ -40,6 +51,7 @@ describe('personal reference clips',()=>{
     doc.references=[image]
     const selection=defaultReferenceSelection(image)
     expect(selection).toEqual({id:image.id,purpose:'layout',guide})
+    expect(selectedReferenceInputs({figure:doc,referenceId:image.id})).toMatchObject([{purpose:'layout',guide}])
     selection.guide!.target='Decoder inset'
     expect(image.clip?.guide.target).toBe('Decoder')
     const inputs=selectedReferenceInputs({figure:doc,referenceInputs:[selection]})
