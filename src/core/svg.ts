@@ -368,6 +368,7 @@ export function exportPublicationSvg(doc:FigureDocument,options:ExportOptions={}
     if(!names.has(key))names.set(key,`fig-${names.size+1}`)
     return names.get(key)!
   }
+  const printable=(item:SvgElement|string)=>typeof item==='string'||(item.tag!=='title'&&item.attrs?.opacity!==0)
   function clean(item:SvgElement|string):SvgElement|string {
     if(typeof item==='string')return item
     const attrs:Record<string,string|number>={}
@@ -377,7 +378,7 @@ export function exportPublicationSvg(doc:FigureDocument,options:ExportOptions={}
       else if(typeof value==='string'&&value.startsWith('url(#')&&value.endsWith(')'))attrs[key]=`url(#${localId(value.slice(5,-1))})`
       else attrs[key]=value
     }
-    const children=item.children?.filter(child=>typeof child==='string'||child.tag!=='title').map(clean)
+    const children=item.children?.filter(printable).map(clean)
     return el(item.tag,attrs,children)
   }
   const scene=createScene(doc,!ids&&(doc.publication?.showTitle??!isPaperStyle(doc.style)),undefined,ids)
@@ -386,7 +387,7 @@ export function exportPublicationSvg(doc:FigureDocument,options:ExportOptions={}
     xmlns:'http://www.w3.org/2000/svg',width,height,
     viewBox:`${frame.x} ${frame.y} ${frame.width} ${frame.height}`,
     'font-family':fontStack(doc.style.fontFamily),style:'font-synthesis:weight style',
-  },scene.map(clean)))
+  },scene.filter(printable).map(clean)))
 }
 
 /** Same scene as the editor, without metadata or interaction overlays; document title is opt-in. */

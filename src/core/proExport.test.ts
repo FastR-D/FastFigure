@@ -12,12 +12,13 @@ describe('professional export',()=>{
     doc.publication={version:1,widthMm:90,minFontPt:8,minStrokePt:.25,showTitle:false}
     doc.title='Private filename'
     doc.nodes.push({...doc.nodes[1]!,id:'hidden',label:'Internal note',visible:false})
+    doc.nodes.push({...doc.nodes[1]!,id:'transparent',label:'Invisible caption',visual:{opacity:0}})
     doc.edges[0]!.id='private-edge'
     doc.edges[0]!.appearance={stroke:'#ff3344'}
     const before=clone(doc),svg=exportPublicationSvg(doc)
     expect(svg).toContain('width="90mm" height="55.8mm"')
     expect(svg).toContain('Selected')
-    expect(svg).not.toMatch(/metadata|data-|<title|Private filename|Internal note|private-edge/)
+    expect(svg).not.toMatch(/metadata|data-|<title|Private filename|Internal note|Invisible caption|private-edge/)
     const marker=/marker-end="url\(#([^)]+)\)"/.exec(svg)
     expect(marker).toBeTruthy()
     expect(svg).toContain('id="'+marker![1]+'"')

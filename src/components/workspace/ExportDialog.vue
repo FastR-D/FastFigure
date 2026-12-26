@@ -74,7 +74,7 @@ async function run() {
         <TextField v-model="includeSource" type="checkbox" aria-label="下载可回编 SVG" />
         <Text>下载可回编 SVG（包含工程元数据）</Text>
       </Field>
-      <Box class="export-note"><Icon name="info" /><Text v-if="editableSvg">可回编文件可能包含隐藏对象、未绘制的原始数据列与来源记录。仅在需要继续编辑时使用。</Text><Text v-else-if="format==='json'">工程文件始终保存整图、参考图和原始数据，分享前请核对内容。</Text><Text v-else>复制 SVG 和打印 PDF 始终使用投稿版。请核对可见文字与嵌入图片。</Text></Box>
+      <Box class="export-note"><Icon name="info" /><Text v-if="editableSvg">可回编文件可能包含隐藏对象、未绘制的原始数据列与来源记录。仅在需要继续编辑时使用。</Text><Text v-else-if="format==='json'">工程文件始终保存整图、参考图和原始数据，分享前请核对内容。</Text><Text v-else>复制 SVG 和打印 PDF 始终使用投稿版。裁切画框不会删除框外内容或嵌入图片中的像素，分享前请移除敏感素材。</Text></Box>
       <Text v-if="format==='png'" class="muted-caption">PNG 尺寸 {{ pngDimensions.width }} × {{ pngDimensions.height }} 像素，沿用当前出图区域和工程标题设置。</Text>
       <Box v-if="confirmation" role="status" class="export-copy-toast"><Icon name="check" /><Text>{{ confirmation }}</Text></Box>
       <Text v-if="error" class="error-text" role="alert">{{ error }}</Text>
