@@ -2,55 +2,6 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-// The product starts on a signed-in project. Keep test data in this browser context only.
-// Exercise actual cloud PUT payloads, not the legacy localStorage snapshot.
-export async function openResearchWorkspace(page,base){
-  const projects=new Map(),collections=new Map()
-  const create=id=>{
-    const figure={version:'0.2',title:'Study',canvas:{width:1000,height:620},style:{preset:'precise',accent:'blue',roughness:0,seed:1},references:[],
-      publication:{version:1,widthMm:90,minFontPt:8,minStrokePt:.25,showTitle:false},
-      containers:[{id:'stage',parentId:null,title:'Canvas',role:'stage',x:0,y:0,width:1000,height:620,titleDetached:true,visual:{fill:'none',stroke:'none'}}],
-      nodes:[{id:'a',parentId:'stage',kind:'rectangle',label:'Encoder',x:120,y:200,width:140,height:80},
-        {id:'b',parentId:'stage',kind:'rectangle',label:'Decoder',x:600,y:200,width:140,height:80},
-        {id:'hidden',parentId:'stage',kind:'text',label:'PRIVATE_STUDY_247',x:80,y:420,width:200,height:60,visible:false}],edges:[{id:'link',source:'a',target:'b',sourcePort:'right',targetPort:'left'}]}
-    return {id,projectId:id,projectName:'Study',name:'Study',hasAccess:true,myRole:'owner',canRead:true,canWrite:true,canComment:true,canInvite:true,canManage:true,canUseHarness:true,revision:1,payload:{figure},updatedAt:new Date().toISOString(),ownerId:'author',visibility:'private'}
-  }
-  await page.route('**/api/**',async route=>{
-    const request=route.request(),path=new URL(request.url()).pathname
-    if(path.endsWith('/collaboration/events'))return route.fulfill({contentType:'text/event-stream',body:'retry: 60000\n\nevent: connected\ndata: {}\n\n'})
-    if(path==='/api/session')return route.fulfill({json:{id:'author',name:'Test',email:'test@example.test',enabled:true,role:'user'}})
-    const project=projects.get(path.split('/')[3])
-    if(project&&(path==='/api/projects/'+project.id||path.endsWith('/access'))){
-      if(request.method()==='PUT'){
-        const body=request.postDataJSON()
-        if(body.revision!==project.revision)return route.fulfill({status:409,json:{error:'stale'}})
-        Object.assign(project,body,{revision:project.revision+1})
-      }
-      return route.fulfill({json:project})
-    }
-    if(path.startsWith('/api/user/records/')){
-      const [kind,id]=path.split('/').slice(4)
-      const key=kind+'/'+id,current=collections.get(key)
-      if(request.method()==='PUT'){
-        const {revision,data}=request.postDataJSON()
-        if(revision!==(current?.revision??0))return route.fulfill({status:409,json:{error:'stale'}})
-        const row={id,revision:revision+1,data}
-        collections.set(key,row)
-        return route.fulfill({json:row})
-      }
-      return route.fulfill({json:[...collections.entries()].filter(([key])=>key.startsWith(kind+'/')).map(([,row])=>row)})
-    }
-    return route.fulfill({json:request.method()==='GET'?[]:{}})
-  })
-  async function visit(id){
-    if(!projects.has(id))projects.set(id,create(id))
-    await page.goto(base+'/workspace?project='+id,{waitUntil:'domcontentloaded'})
-    await page.getByTestId('figure-canvas').waitFor()
-  }
-  await visit('one')
-  return {visit,projects,collections}
-}
-
 export async function checkResearchWorkflow({page,workspace,results}){
   page.setDefaultTimeout(10_000)
   const button=(name,scope=page)=>scope.getByRole('button',{name,exact:true})
@@ -172,15 +123,24 @@ export async function checkResearchWorkflow({page,workspace,results}){
       return popup
     }
   })
+  // Chromium can stall font requests in an about:blank print popup while Playwright
+  // intercepts its opener. The runner still blocks all /api/ traffic at the Vite server.
+  await workspace.pause()
   const [popup]=await Promise.all([page.waitForEvent('popup'),button('导出矢量 PDF',exportDialog).click()])
   await popup.locator('body[data-print-requested] svg').waitFor()
   assert.doesNotMatch(await popup.content(),/PRIVATE_STUDY_247|Author example|<metadata/)
+  const printedFont=await popup.evaluate(async()=>{
+    const faces=await document.fonts.load('16px MiSans')
+    return faces.some(face=>face.status==='loaded')
+  })
+  assert(printedFont,'The print document should load the same MiSans face as the canvas')
   const pdf=await popup.pdf({preferCSSPageSize:true,path:join(results,'publication.pdf')})
   const pages=[...pdf.toString('latin1').matchAll(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/g)]
   assert.equal(pages.length,1)
   // Chromium rounds the paper size to device pixels.
   for(const [index,mm] of [[1,90],[2,55.8]])assert(Math.abs(Number(pages[0][index])*25.4/72-mm)<.5)
   await popup.close()
+  await workspace.resume()
   await button('取消',exportDialog).click()
 
   await workspace.visit('metrics')

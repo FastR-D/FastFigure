@@ -4,7 +4,8 @@ import {join} from 'node:path';
 export async function checkGalleryStudy({page,results,saveProject,undo}){
     const original=await saveProject(),sidebar=page.locator('#workspace-sidebar'),navigation=page.getByRole('navigation',{name:'工作区导航',exact:true});
     // Gallery-derived primitives remain searchable; complete benchmarks require an explicit choice.
-    await navigation.getByRole('button',{name:'组件',exact:true}).click();await sidebar.getByRole('button',{name:'基础',exact:true}).click();
+    if(!await sidebar.getByRole('button',{name:'基础',exact:true}).isVisible())await navigation.getByRole('button',{name:'组件',exact:true}).click();
+    await sidebar.getByRole('button',{name:'基础',exact:true}).click();
     await sidebar.getByRole('textbox',{name:'搜索组件',exact:true}).fill('配对身份矩阵');
     await sidebar.getByRole('button',{name:'查看图库构件 配对身份矩阵',exact:true}).waitFor();assert.equal(await sidebar.getByText('没有匹配的组件，试试其他关键词。',{exact:true}).count(),0);
     await sidebar.getByRole('button',{name:'查看图库构件 配对身份矩阵',exact:true}).click();const galleryDialog=page.getByRole('dialog',{name:'组件详情',exact:true});

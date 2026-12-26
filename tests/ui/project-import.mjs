@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {openProject} from './workspace.mjs';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 
@@ -6,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 export async function checkProjectImport({ page, results, saveProject }, original) {
     const dialog = page.getByRole('dialog', { name: '工程管理', exact: true });
     const input = dialog.getByLabel('导入工程文件', { exact: true });
-    const open = async () => { await page.getByRole('button', { name: '工程', exact: true }).click(); await dialog.waitFor(); };
+    const open = async () => { await openProject(page); await dialog.waitFor(); };
     const snapshot = async () => {
         // Ctrl+S is intentionally inert behind a native modal; inspect via the real backup action.
         const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: '备份 JSON', exact: true }).click()]);
