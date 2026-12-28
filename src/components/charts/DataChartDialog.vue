@@ -28,11 +28,15 @@ const heatmap=computed(()=>form.value.kind==='heatmap'),colorMin=ref<string|numb
 const xMin=ref<string|number>(form.value.xMin?.toString()??''),xMax=ref<string|number>(form.value.xMax?.toString()??''),scaleOptions=[{value:'linear',label:'线性'},{value:'log10',label:'log10 对数'}]
 const boxplot=computed(()=>form.value.kind==='boxplot'),rawConfirmed=ref(form.value.boxplot?.sampleMeaning==='raw-observations')
 const keepEdits=ref(true)
+const savedColumns=ref(container?.dataChart?.spec)
+function readTable(){
+  return parseChartTable(table.value,form.value.xMode,form.value.kind,savedColumns.value)
+}
 const methodSources=computed(()=>editor.figure.value.containers.flatMap(c=>
   c.id!==context.containerId&&c.dataChart?.spec.methodOrder?[{id:c.id,title:c.title,spec:c.dataChart.spec}]:[]))
 function setMethods(source?:DataChartSpec){
   try{
-    const data=parseChartTable(table.value,'category','bar')
+    const data=readTable()
     const methods=source?.methodOrder??data.x.map(String)
     if(data.series.length!==1||methods.length!==data.x.length||!data.x.every(label=>methods.includes(String(label))))throw new Error('请使用单系列柱状图，并核对横轴方法名与来源图一致')
     form.value.methodOrder=[...methods]
@@ -44,6 +48,7 @@ function resetMethods(){delete form.value.methodOrder;error.value=''}
 const {changeTable,file,fileLine,citation,dataSource,reset,pending,fileError}=useChartImport(form.value.dataSource,(text,filename)=>{
   // Editing a single cell of an example must not make the remaining synthetic data look measured.
   if(filename){
+    savedColumns.value=undefined
     if(form.value.origin==='example')form.value.note=''
     form.value.origin='user'
   }
@@ -63,7 +68,7 @@ const state=computed(()=>{
     if(pending.value)throw new Error('正在读取文件…')
     if(fileError.value)throw new Error(fileError.value)
     if(boxplot.value&&!rawConfirmed.value)throw new Error('请确认这些列是逐次原始观测，不能将均值、误差或分位数当作样本')
-    const parsed=dataChartSpecSchema.parse({...form.value,dataSource:dataSource.value,...parseChartTable(table.value,form.value.xMode,form.value.kind),...(boxplot.value?{boxplot:boxplotRules}:{}),xScale:heatmap.value?undefined:form.value.xScale,yScale:heatmap.value?undefined:form.value.yScale,xMin:form.value.xMode==='numeric'?numberOption(xMin.value):undefined,xMax:form.value.xMode==='numeric'?numberOption(xMax.value):undefined,yMin:heatmap.value?undefined:numberOption(yMin.value),yMax:heatmap.value?undefined:numberOption(yMax.value),colorMin:heatmap.value?numberOption(colorMin.value):undefined,colorMax:heatmap.value?numberOption(colorMax.value):undefined,colorCenter:heatmap.value?numberOption(colorCenter.value):undefined,valueLabel:heatmap.value?form.value.valueLabel:undefined})
+    const parsed=dataChartSpecSchema.parse({...form.value,dataSource:dataSource.value,...readTable(),...(boxplot.value?{boxplot:boxplotRules}:{}),xScale:heatmap.value?undefined:form.value.xScale,yScale:heatmap.value?undefined:form.value.yScale,xMin:form.value.xMode==='numeric'?numberOption(xMin.value):undefined,xMax:form.value.xMode==='numeric'?numberOption(xMax.value):undefined,yMin:heatmap.value?undefined:numberOption(yMin.value),yMax:heatmap.value?undefined:numberOption(yMax.value),colorMin:heatmap.value?numberOption(colorMin.value):undefined,colorMax:heatmap.value?numberOption(colorMax.value):undefined,colorCenter:heatmap.value?numberOption(colorCenter.value):undefined,valueLabel:heatmap.value?form.value.valueLabel:undefined})
     const spec=container?.dataChart&&keepEdits.value?retainSeriesOrder(container.dataChart.spec,parsed):parsed
     const asset=scaleComponent(buildDataChart(spec),context.containerId?1:Number(percent.value)/100)
     const replacement=context.containerId&&!stale.value?reviseChartData(editor.figure.value,context.containerId,spec,keepEdits.value):undefined
@@ -75,7 +80,7 @@ const publication=computed(()=>state.value.asset&&editor.figure.value.publicatio
 function close(){editor.chartDialog.value=null}
 function changeKind(value:string){if(value!=='bar')resetMethods();form.value.kind=value as DataChartSpec['kind'];if(value==='bar'){form.value.xMode='category';form.value.xScale='linear';form.value.yScale='linear';xMin.value='';xMax.value='';yMin.value='';yMax.value=''};if(value==='scatter')form.value.xMode='numeric'}
 function changeXMode(value:string){form.value.xMode=value as DataChartSpec['xMode'];if(value==='category'){form.value.xScale='linear';xMin.value='';xMax.value=''}}
-function loadExample(next:DataChartSpec){reset(next.dataSource);next={...next,fontFamily:form.value.fontFamily,fontSize:form.value.fontSize};form.value=next;table.value=chartTableText(next);rawConfirmed.value=next.boxplot?.sampleMeaning==='raw-observations';xMin.value='';xMax.value='';yMin.value='';yMax.value='';colorMin.value='';colorMax.value='';colorCenter.value='';error.value=''}
+function loadExample(next:DataChartSpec){reset(next.dataSource);savedColumns.value=undefined;next={...next,fontFamily:form.value.fontFamily,fontSize:form.value.fontSize};form.value=next;table.value=chartTableText(next);rawConfirmed.value=next.boxplot?.sampleMeaning==='raw-observations';xMin.value='';xMax.value='';yMin.value='';yMax.value='';colorMin.value='';colorMax.value='';colorCenter.value='';error.value=''}
 function example(){loadExample(chartExample(form.value.kind))}
 function scaleExample(){if(form.value.kind==='line'||form.value.kind==='scatter')loadExample(chartScaleExample(form.value.kind))}
 function changePalette(value:string){form.value.paletteId=value;if(heatmapPaletteById.get(value)?.mode==='sequential')colorCenter.value=''}

@@ -4,8 +4,28 @@ import { boxplotRules } from './boxplotContract.ts'
 import { parseDelimitedTable } from './delimitedTable.ts'
 export { parseDelimitedTable } from './delimitedTable.ts'
 
+function chartTableColumns(spec:DataChartSpec){
+  const header=[spec.kind==='heatmap'?'Row':spec.kind==='boxplot'?'Sample':'X']
+  const reserved=new Set(spec.series.map(s=>s.name))
+  const add=(name:string)=>{
+    while(reserved.has(name))name+='_'
+    return header.push(name)-1
+  }
+  const values=spec.series.map(s=>({name:s.name,index:header.push(s.name)-1,err:s.errors?add(`${s.name}_err`):-1}))
+  const labelIndex=spec.pointLabels?add('_label'):-1
+  while(header.includes(header[0]!,1))header[0]+='_'
+  return {header,values,labelIndex}
+}
+function inferTableColumns(header:string[]){
+  const indexes=header.slice(1).map((name,i)=>({name,index:i+1})).filter(c=>c.name!=='_label')
+  const values=indexes.filter(c=>!c.name.endsWith('_err')).map(c=>({...c,err:header.indexOf(`${c.name}_err`,1)}))
+  if(values.length<1||values.length>4)throw new Error('需要 1–4 个数值系列；误差列使用同名 _err 后缀')
+  if(indexes.filter(c=>c.name.endsWith('_err')).some(c=>!values.some(v=>v.name===c.name.slice(0,-4))))throw new Error('每个 _err 列都必须有对应的数值系列')
+  return {values,labelIndex:header.indexOf('_label',1)}
+}
+
 /** Empty numeric cells remain missing, never zero. */
-export function parseChartTable(text:string,xMode:DataChartSpec['xMode'],kind:DataChartSpec['kind']='line'):Pick<DataChartSpec,'x'|'series'|'pointLabels'>{
+export function parseChartTable(text:string,xMode:DataChartSpec['xMode'],kind:DataChartSpec['kind']='line',source?:DataChartSpec):Pick<DataChartSpec,'x'|'series'|'pointLabels'>{
   const rows=parseDelimitedTable(text,kind==='scatter'||kind==='boxplot'?80:kind==='heatmap'?12:20)
   const header=rows[0]!,body=rows.slice(1)
   if(header.length<2||header.length>(kind==='heatmap'?13:10)||header.some(h=>!h)||new Set(header).size!==header.length)throw new Error('表头需有行标识与不同的数值列；热图最多 12 列，点线 / 柱状最多 4 个系列')
@@ -19,18 +39,18 @@ export function parseChartTable(text:string,xMode:DataChartSpec['xMode'],kind:Da
     if(kind==='boxplot'&&header.length>7)throw new Error('箱线图最多 6 个原始样本组')
     return{x:body.map((r,i)=>{if(!r[0])throw new Error(`第 ${i+2} 行缺少${kind==='boxplot'?'样本标识':'行标签'}`);return r[0]}),series:header.slice(1).map((name,j)=>({name,values:body.map((r,i)=>numeric(r[j+1]!,i+2))})),pointLabels:undefined}
   }
-  const indexes=header.slice(1).map((name,i)=>({name,index:i+1})).filter(c=>c.name!=='_label'),values=indexes.filter(c=>!c.name.endsWith('_err'))
-  if(values.length<1||values.length>4)throw new Error('需要 1–4 个数值系列；误差列使用同名 _err 后缀')
-  if(indexes.filter(c=>c.name.endsWith('_err')).some(c=>!values.some(v=>v.name===c.name.slice(0,-4))))throw new Error('每个 _err 列都必须有对应的数值系列')
+  // Explicit field selections can use "_label" or "Score_err" as values. Keep
+  // those roles while editing cells under the original generated headings.
+  const saved=source&&chartTableColumns(source)
+  const {values,labelIndex}=saved&&saved.header.length===header.length&&header.every((name,i)=>name===saved.header[i])?saved:inferTableColumns(header)
   const x=body.map((r,i)=>{if(!r[0])throw new Error(`第 ${i+2} 行缺少横轴值`);return xMode==='numeric'?numeric(r[0],i+2)!:r[0]})
-  const series=values.map(c=>{const err=header.indexOf(`${c.name}_err`,1);return{name:c.name,values:body.map((r,i)=>numeric(r[c.index]!,i+2)),...(err>=0?{errors:body.map((r,i)=>numeric(r[err]!,i+2))}:{})}})
-  const labelIndex=header.indexOf('_label')
+  const column=(index:number)=>body.map((r,i)=>numeric(r[index]!,i+2))
+  const series=values.map(c=>({name:c.name,values:column(c.index),...(c.err>=0?{errors:column(c.err)}:{})}))
   return{x,series,...(labelIndex>0?{pointLabels:body.map(row=>row[labelIndex]!)}:{pointLabels:undefined})}
 }
 export function chartTableText(spec:DataChartSpec){
   const quote=(v:string|number|null)=>v===null?'':/[\t\r\n"]/.test(String(v))?`"${String(v).replaceAll('"','""')}"`:String(v)
-  const header=[spec.kind==='heatmap'?'Row':spec.kind==='boxplot'?'Sample':'X',...spec.series.flatMap(s=>[s.name,...(s.errors?[`${s.name}_err`]:[])]),...(spec.pointLabels?['_label']:[])]
-  while(header.includes(header[0]!,1))header[0]+='_'
+  const {header}=chartTableColumns(spec)
   return[header,...spec.x.map((x,i)=>[x,...spec.series.flatMap(s=>[s.values[i]!,...(s.errors?[s.errors[i]!]:[])]),...(spec.pointLabels?[spec.pointLabels[i]!]:[])])].map(row=>row.map(quote).join('\t')).join('\n')
 }
 export function chartExample(kind:DataChartSpec['kind']):DataChartSpec{

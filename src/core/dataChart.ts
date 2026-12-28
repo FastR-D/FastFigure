@@ -125,12 +125,30 @@ export function replaceDataChart(input:FigureDocument,containerId:string,spec:Da
   if(all.some(n=>'kind' in n&&n.chart?.key&&n.parentId!==containerId))throw new Error('生成图元已重新分组，请先解组，或将新图另行插入')
   const old=doc.nodes.filter(n=>n.parentId===containerId&&n.chart?.key),keys=old.map(n=>n.chart!.key!)
   if(new Set(keys).size!==keys.length)throw new Error('图表生成标识重复，请另行插入新图')
+  // A label can identify a revised observation only if it is unique in both tables.
+  // Otherwise match the actual measurement, even when a duplicate was just removed.
+  const repeatedLabels=new Set<string>()
+  for(const table of [root.dataChart.spec,spec]){
+    if(table.kind!=='scatter'||!table.pointLabels)continue
+    const seen=new Set<string>()
+    for(const label of table.pointLabels){
+      if(seen.has(label))repeatedLabels.add(label)
+      seen.add(label)
+    }
+  }
   const identity=(key:string,s:DataChartSpec)=>{
     if(s.kind==='heatmap'){const row=/^row-(\d+)$/.exec(key),col=/^column-(\d+)$/.exec(key);if(row)return JSON.stringify(['heat-row',String(s.x[Number(row[1])])]);if(col)return JSON.stringify(['heat-column',s.series[Number(col[1])]?.name])}
     const category=/^(tick|label)-x-(\d+)$/.exec(key)
     if(category&&s.xMode==='category')return JSON.stringify([category[1],'x',String(s.x[Number(category[2])])])
     const point=/^series-(\d+)-(point|value|label|missing|sample)-(\d+)$/.exec(key),series=/^series-(\d+)-(line|errors(?:-\d+)?|legend|name|box|median|median-value|whiskers|n)$/.exec(key)
-    if(point){const j=Number(point[1]),i=Number(point[3]),row=s.series[j],name=s.pointLabels?.[i];if(s.kind==='boxplot')return JSON.stringify([point[2],row?.name,String(s.x[i])]);if(s.kind==='scatter'&&name)return JSON.stringify([point[2],row?.name,'row-label',name,s.pointLabels!.slice(0,i).filter(v=>v===name).length]);return JSON.stringify([point[2],row?.name,String(s.x[i]),...(s.kind==='scatter'?[row?.values[i],row?.errors?.[i]??null,s.x.slice(0,i).filter((x,k)=>String(x)===String(s.x[i])&&row?.values[k]===row?.values[i]&&(row?.errors?.[k]??null)===(row?.errors?.[i]??null)).length]:[])])}
+    if(point){
+      const i=Number(point[3]),row=s.series[Number(point[1])],name=s.pointLabels?.[i]??''
+      if(s.kind!=='scatter')return JSON.stringify([point[2],row?.name,String(s.x[i])])
+      if(name&&!repeatedLabels.has(name))return JSON.stringify([point[2],row?.name,'row-label',name])
+      const value=row?.values[i],error=row?.errors?.[i]??null
+      const ordinal=s.x.slice(0,i).filter((x,k)=>x===s.x[i]&&(s.pointLabels?.[k]??'')===name&&row?.values[k]===value&&(row?.errors?.[k]??null)===error).length
+      return JSON.stringify([point[2],row?.name,'observation',name,s.x[i],value,error,ordinal])
+    }
     if(series)return JSON.stringify([series[2],s.series[Number(series[1])]?.name])
     return key
   }

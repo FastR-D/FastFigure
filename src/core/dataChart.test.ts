@@ -19,6 +19,28 @@ import {defaultPublicationSettings} from './publicationContract'
 import {wrapChartText} from './chartText'
 
 describe('data-driven native experiment charts',()=>{
+  it('keeps manual edits and connections on their original scatter observations when labels repeat',()=>{
+    const source={...chartExample('scatter'),x:[1,1,3],pointLabels:['A','A','B'],series:[{name:'Score',values:[4,4,9],errors:[.1,.2,.3]}]}
+    const doc=componentDocument(buildDataChart(source))
+    const first=doc.nodes.find(n=>n.chart?.key==='series-0-point-0')!
+    const last=doc.nodes.find(n=>n.chart?.key==='series-0-point-2')!
+    first.visual!.fill='#ff1122'
+    doc.edges.push({id:'manual-link',source:first.id,target:last.id,sourcePort:'right',targetPort:'left'})
+    const swapped={...source,series:[{name:'Score',values:[4,4,9],errors:[.2,.1,.3]}]}
+    const {document}=reviseChartData(doc,'stage',swapped,true)
+    expect(document.nodes.find(n=>n.id===first.id)).toMatchObject({chart:{key:'series-0-point-1'},visual:{fill:'#ff1122'}})
+    expect(document.edges).toEqual(doc.edges)
+    const drop=(error:number)=>({...source,x:[1,3],pointLabels:['A','B'],series:[{name:'Score',values:[4,9],errors:[error,.3]}]})
+    expect(()=>reviseChartData(doc,'stage',drop(.2),true)).toThrow('外部连接')
+    expect(reviseChartData(doc,'stage',drop(.1),true).document.edges).toEqual(doc.edges)
+  })
+  it('keeps an unnamed observation distinct from a named one at the same coordinates',()=>{
+    const source={...chartExample('scatter'),x:[1,1],pointLabels:['Known',''],series:[{name:'Score',values:[4,4]}]}
+    const doc=componentDocument(buildDataChart(source))
+    const unnamed=doc.nodes.find(n=>n.chart?.key==='series-0-point-1')!
+    const {document}=reviseChartData(doc,'stage',{...source,pointLabels:['','Known']},true)
+    expect(document.nodes.find(n=>n.id===unnamed.id)?.chart?.key).toBe('series-0-point-0')
+  })
   it('never reads the first column as an error series and reopens tables with reserved axis names',()=>{
     expect(parseChartTable('Score_err,Score\n1,3\n2,4','numeric').series).toEqual([{name:'Score',values:[3,4]}])
     for(const kind of ['line','bar','heatmap','boxplot'] as const){
