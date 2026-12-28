@@ -368,7 +368,18 @@ export function exportPublicationSvg(doc:FigureDocument,options:ExportOptions={}
     if(!names.has(key))names.set(key,`fig-${names.size+1}`)
     return names.get(key)!
   }
-  const printable=(item:SvgElement|string)=>typeof item==='string'||(item.tag!=='title'&&item.attrs?.opacity!==0)
+  function printable(item:SvgElement|string){
+    if(typeof item==='string')return true
+    if(item.tag==='title'||item.attrs?.opacity===0)return false
+    // Imported text can hide its fill and stroke independently of group opacity.
+    if(item.tag==='text'&&item.attrs){
+      const paint=item.attrs
+      const filled=paint.fill!=='none'&&paint['fill-opacity']!==0
+      const outlined=!!paint.stroke&&paint.stroke!=='none'&&paint['stroke-opacity']!==0&&paint['stroke-width']!==0
+      return filled||outlined
+    }
+    return true
+  }
   function clean(item:SvgElement|string):SvgElement|string {
     if(typeof item==='string')return item
     const attrs:Record<string,string|number>={}

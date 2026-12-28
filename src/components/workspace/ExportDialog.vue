@@ -25,10 +25,12 @@ function locateText(id:string){editor.select(id);close()}
 const error=ref(''),confirmation=ref('')
 const exporting=ref(false)
 const scale=ref<1|2|3|4>(2),transparent=ref(false),selectionOnly=ref(false)
+const hasSelection=computed(()=>editor.selectedIds.value.some(id=>id!=='stage'))
 const options=computed(()=>({scale:scale.value,transparent:transparent.value,...(selectionOnly.value&&editor.selectedIds.value.length?{selectedIds:editor.selectedIds.value}:{})}))
 const pngDimensions=computed(()=>pngSize(editor.figure.value,options.value))
-async function extra(action:'svg'|'png'|'pdf'){if(exporting.value)return;exporting.value=true;error.value='';confirmation.value='';try{const resourceId=activeProject.value?.id||'';if(action==='svg')await copySvg(editor.figure.value,options.value);else if(action==='png')await copyPng(editor.figure.value,options.value);else await printVectorPdf(editor.figure.value,options.value);void reportActivity('export','exports_count',1,resourceId);confirmation.value=action==='pdf'?'已打开矢量打印窗口':'已复制到剪贴板';editor.notice.value=confirmation.value}catch(e){error.value=(e as Error).message}finally{exporting.value=false}}
+async function extra(action:'svg'|'png'|'pdf'){if(unavailable.value)return;exporting.value=true;error.value='';confirmation.value='';try{const resourceId=activeProject.value?.id||'';if(action==='svg')await copySvg(editor.figure.value,options.value);else if(action==='png')await copyPng(editor.figure.value,options.value);else await printVectorPdf(editor.figure.value,options.value);void reportActivity('export','exports_count',1,resourceId);confirmation.value=action==='pdf'?'已打开矢量打印窗口':'已复制到剪贴板';editor.notice.value=confirmation.value}catch(e){error.value=(e as Error).message}finally{exporting.value=false}}
 const format = ref<'svg' | 'png' | 'json'>('svg')
+const unavailable=computed(()=>exporting.value||(selectionOnly.value&&(!hasSelection.value||format.value==='json')))
 const includeSource = ref(false)
 watch([()=>props.open,format,selectionOnly],()=>{includeSource.value=false})
 const editableSvg=computed(()=>format.value==='svg'&&includeSource.value&&!selectionOnly.value)
@@ -38,7 +40,7 @@ const formats = [
   { id: 'json', title: 'FastFigure 工程', note: '完整保存结构、参数与样式，便于继续编辑', ext: '.json' },
 ] as const
 async function run() {
-  if(exporting.value)return
+  if(unavailable.value)return
   const resourceId=activeProject.value?.id||''
   const request=++requestId
   error.value=''
@@ -65,9 +67,10 @@ async function run() {
   <Modal :open="open" label="导出图件" class="export-dialog" @close="close">
     <Header><Box><Heading>导出图件</Heading><Text class="muted-caption">选择适合下一步工作的格式</Text></Box><IconButton icon="close" label="关闭导出" @click="close" /></Header>
     <ModalBody>
-      <Box class="pro-export-options"><Field><Text>PNG 倍率</Text><Select :value="String(scale)" :options="[1,2,3,4].map(n=>({value:String(n),label:`${n}x`}))" aria-label="PNG 倍率" @change="scale=Number($event) as 1|2|3|4" /></Field><Button size="sm" :aria-pressed="transparent" @click="transparent=!transparent">透明背景</Button><Button size="sm" :aria-pressed="selectionOnly" :disabled="!editor.selectedIds.value.length" @click="selectionOnly=!selectionOnly">仅导出选区</Button></Box>
-      <Box class="pro-export-options"><Button size="sm" :disabled="exporting" @click="extra('svg')">复制 SVG</Button><Button size="sm" :disabled="exporting" @click="extra('png')">复制 PNG</Button><Button size="sm" :disabled="exporting" @click="extra('pdf')">导出矢量 PDF</Button></Box>
-      <Button v-for="item in formats" :key="item.id" variant="quiet" class="export-format" :disabled="exporting" :aria-pressed="format === item.id" @click="format = item.id">
+      <Box class="pro-export-options"><Field><Text>PNG 倍率</Text><Select :value="String(scale)" :options="[1,2,3,4].map(n=>({value:String(n),label:`${n}x`}))" aria-label="PNG 倍率" @change="scale=Number($event) as 1|2|3|4" /></Field><Button size="sm" :aria-pressed="transparent" @click="transparent=!transparent">透明背景</Button><Button size="sm" :aria-pressed="selectionOnly" :disabled="exporting||format==='json'||(!selectionOnly&&!hasSelection)" @click="selectionOnly=!selectionOnly">仅导出选区</Button></Box>
+      <Text v-if="selectionOnly" class="muted-caption">{{ hasSelection?'仅导出选区时不能下载完整工程。':'选区已失效，请重新选择对象或关闭仅导出选区。' }}</Text>
+      <Box class="pro-export-options"><Button size="sm" :disabled="unavailable" @click="extra('svg')">复制 SVG</Button><Button size="sm" :disabled="unavailable" @click="extra('png')">复制 PNG</Button><Button size="sm" :disabled="unavailable" @click="extra('pdf')">导出矢量 PDF</Button></Box>
+      <Button v-for="item in formats" :key="item.id" variant="quiet" class="export-format" :disabled="exporting||(selectionOnly&&item.id==='json')" :aria-pressed="format === item.id" @click="format = item.id">
         <Box class="format-extension">{{ item.ext }}</Box><Box><Text class="selection-title">{{ item.title }}</Text><Text class="muted-caption">{{ item.note }}</Text></Box><Icon v-if="format === item.id" name="check" />
       </Button>
       <Field v-if="format==='svg'&&!selectionOnly" class="checkbox-field">
@@ -84,7 +87,7 @@ async function run() {
       <Text v-if="publication" class="muted-caption">SVG 整图宽 {{ publication.widthMm }} mm；{{ publication.showTitle&&!editor.figure.value.canvas.titleHidden?'显示':'隐藏' }}工程标题。工程 JSON 保留论文尺寸设置。</Text>
       <PublicationReport v-if="publicationCheck&&publication" :report="publicationCheck" :settings="publication" @locate="locateText" />
     </ModalBody>
-    <Footer><Button @click="close">取消</Button><Button variant="primary" :disabled="exporting" @click="run"><Icon name="export" />{{ exporting?'正在导出…':'下载文件' }}</Button></Footer>
+    <Footer><Button @click="close">取消</Button><Button variant="primary" :disabled="unavailable" @click="run"><Icon name="export" />{{ exporting?'正在导出…':'下载文件' }}</Button></Footer>
   </Modal>
 </template>
 

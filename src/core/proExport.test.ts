@@ -11,6 +11,20 @@ vi.mock('../styles/fonts.css?raw',async()=>({
 function fixture(){const doc=createBlank();doc.containers[0]!.visual={fill:'none',stroke:'none'};doc.containers[0]!.titleDetached=true;doc.nodes=[{id:'a',parentId:'stage',kind:'rectangle' as const,label:'Selected',x:100,y:200,width:100,height:60},{id:'b',parentId:'stage',kind:'rectangle' as const,label:'Other',x:400,y:200,width:100,height:60}];doc.edges=[{id:'e',source:'a',target:'b',sourcePort:'right',targetPort:'left'}];return doc}
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals()})
 describe('professional export',()=>{
+  it('omits unpainted imported text but keeps visible outlines in the publication copy',()=>{
+    const doc=fixture()
+    for(const [id,label,visual] of [
+      ['clear-fill','Private note',{fillOpacity:0}],
+      ['clear-outline','Hidden outline',{fill:'none',stroke:'#000000',strokeOpacity:0}],
+      ['outline','Visible outline',{fillOpacity:0,stroke:'#000000'}],
+    ] as const){
+      doc.nodes.push({...doc.nodes[0]!,id,kind:'text',label,visual,textLayout:{x:0,y:.5,matrix:[1,0,0,1]}})
+    }
+    const publicSvg=exportPublicationSvg(doc)
+    expect(publicSvg).not.toMatch(/Private note|Hidden outline/)
+    expect(publicSvg).toContain('Visible outline')
+    expect(exportSvg(doc)).toContain('Private note')
+  })
   it('keeps printable geometry in the submission copy, without editor fields or private layers',()=>{
     const doc=fixture()
     doc.publication={version:1,widthMm:90,minFontPt:8,minStrokePt:.25,showTitle:false}
