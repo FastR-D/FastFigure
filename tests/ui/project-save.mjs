@@ -28,4 +28,39 @@ export async function checkProjectSave({ page, workspace }) {
     assert.equal(project.payload.figure.title, title);
     await page.getByTestId('figure-canvas').waitFor();
     assert.equal(await page.getByRole('button', { name:'编辑图件名称' }).textContent(), title);
+
+    // A late response to the previous dialog must not dismiss a newly typed title.
+    await openProject(page);
+    const input = dialog.getByRole('textbox', { name: '工程名称', exact: true });
+    const save = dialog.getByRole('button', { name: '保存工程', exact: true });
+    const pause = Promise.withResolvers();
+    const delayed = async route => {
+        if (route.request().method() === 'PUT') {
+            await pause.promise;
+        }
+        await route.fallback();
+    };
+    await page.route('**/api/projects/one', delayed);
+    try {
+        await input.fill('First title');
+        await Promise.all([
+            page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/api/projects/one')),
+            save.click(),
+        ]);
+        const locked = await input.isDisabled() && await save.isDisabled();
+        await dialog.getByRole('button', { name: '取消', exact: true }).click();
+        await openProject(page);
+        await input.fill('Another draft');
+        pause.resolve();
+        await page.locator('.save-indicator[data-sync=synced]').waitFor();
+        assert.equal(await dialog.isVisible(), true, 'Older save closed the replacement dialog');
+        assert.equal(await input.inputValue(), 'Another draft');
+        assert(locked, 'Do not let typing race an in-flight save');
+    } finally {
+        pause.resolve();
+        await page.unroute('**/api/projects/one', delayed);
+    }
+    await save.click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(project.payload.figure.title, 'Another draft');
 }

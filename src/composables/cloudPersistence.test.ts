@@ -11,6 +11,54 @@ let scope:EffectScope
 beforeEach(()=>{scope=effectScope();vi.useFakeTimers();vi.stubGlobal('location',{href:'http://localhost/workspace?project=cloud'});activeProject.value=structuredClone(project);activeAccess.value={...access};activeUser.value=null})
 afterEach(()=>{scope.stop();activeProject.value=null;activeAccess.value=null;activeUser.value=null;vi.useRealTimers();vi.unstubAllGlobals()})
 describe('cloud editor persistence',()=>{
+ it('waits for a newer explicit save and reports its own failure while autosave is in flight',async()=>{
+  let finish!:(result:Response)=>void
+  const pending=new Promise<Response>(resolve=>{finish=resolve})
+  const fetch=vi.fn<typeof globalThis.fetch>().mockReturnValueOnce(pending)
+    .mockResolvedValueOnce(Response.json({error:'Revision changed'},{status:409}))
+  vi.stubGlobal('fetch',fetch)
+  const editor=scope.run(()=>createEditor())!
+  editor.update(doc=>{doc.title='Earlier'})
+  await vi.advanceTimersByTimeAsync(1500)
+  editor.update(doc=>{doc.title='Latest'})
+  const manual=editor.save()
+  finish(Response.json({...project,revision:2}))
+  expect(await manual).toBe(false)
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(fetch.mock.calls[1]![1]!.body as string)).toMatchObject({revision:2,payload:{figure:{title:'Latest'}}})
+  expect(editor.syncState.value).toBe('conflict')
+  expect(editor.figure.value.title).toBe('Latest')
+ })
+ it.each(['checkpoint','reload','force'] as const)('keeps edits made while awaiting %s recovery',async mode=>{
+  const editor=scope.run(()=>createEditor())!
+  editor.update(doc=>{doc.title='Original draft'})
+  editor.syncState.value='conflict'
+  const fetch=vi.fn(async(_url:string,init?:RequestInit)=>init?.method==='POST'
+   ?Response.json({id:'protected'}):Response.json({...project,name:'Remote',revision:2}))
+  vi.stubGlobal('fetch',fetch)
+  const recovery=editor.resolveConflict(mode)
+  editor.update(doc=>{doc.title='Typed after confirmation'})
+  await recovery
+  expect(editor.figure.value.title).toBe('Typed after confirmation')
+  expect(editor.saved.value).toBe(false)
+  expect(editor.syncState.value).toBe('conflict')
+  expect(editor.storageError.value).toContain('草稿')
+  expect(fetch.mock.calls.some(([,init])=>init?.method==='PUT')).toBe(false)
+  expect(activeProject.value?.revision).toBe(1)
+ })
+ it('ignores an older discarded reload arriving after a newer version',async()=>{
+  let finish!:(result:Response)=>void
+  const pending=new Promise<Response>(resolve=>{finish=resolve})
+  vi.stubGlobal('fetch',vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce(Response.json({...project,revision:3,name:'Latest'})))
+  const editor=scope.run(()=>createEditor())!
+  const recovery=editor.reloadCloud(true)
+  await editor.reloadCloud()
+  finish(Response.json({...project,revision:2,name:'Older',canWrite:false}))
+  await recovery
+  expect(activeProject.value?.revision).toBe(3)
+  expect(editor.figure.value.title).toBe('Latest')
+  expect(editor.writable.value).toBe(true)
+ })
  it('debounces edits and saves the latest revision without depending on browser storage',async()=>{
   const fetch=vi.fn(async(_url:string,init:RequestInit)=>Response.json({...project,...JSON.parse(init.body as string),revision:2}));vi.stubGlobal('fetch',fetch)
   const editor=scope.run(()=>createEditor())!;editor.update(doc=>{doc.title='First'});await vi.advanceTimersByTimeAsync(1000);editor.update(doc=>{doc.title='Second'});await vi.advanceTimersByTimeAsync(1499);expect(fetch).not.toHaveBeenCalled();await vi.advanceTimersByTimeAsync(1)

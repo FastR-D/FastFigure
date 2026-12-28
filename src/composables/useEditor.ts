@@ -126,7 +126,9 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
   })
   let dragBefore: FigureDocument | null = null,dragSelectionBefore:string[]=[]
   function scheduleSave(){clearTimeout(autosave);if(!storage&&activeProject.value&&writable.value&&!disposed&&syncState.value!=='conflict')autosave=setTimeout(()=>{if(dragBefore){scheduleSave();return}void save()},1500)}
-  watch(figure, () => {if(hydrating)return;saved.value=false;if(syncState.value!=='conflict')syncState.value='dirty';scheduleSave()}, { deep: true, flush: 'sync' })
+  let edits=0
+  const draftVersion=()=>edits
+  watch(figure, () => {if(hydrating)return;edits++;saved.value=false;if(syncState.value!=='conflict')syncState.value='dirty';scheduleSave()}, { deep: true, flush: 'sync' })
   function dispose(){disposed=true;clearTimeout(autosave)}
   if(getCurrentScope())onScopeDispose(dispose)
   function commit(before: FigureDocument) {
@@ -508,7 +510,8 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
     clearTimeout(autosave)
     if(storage){try{saved.value=storage.save(figure.value);storageError.value='';return saved.value}catch{saved.value=false;storageError.value='保存失败';return false}}
     if(syncState.value==='conflict')return false
-    if(saving)return saving
+    // A click on Save can follow a newer edit while the previous autosave is in flight.
+    if(saving)return saving.then(ok=>ok&&!disposed&&(saved.value||save()))
     saving=persistProject().finally(()=>{saving=null;if(!saved.value&&syncState.value==='dirty')scheduleSave()})
     return saving
   }
@@ -520,15 +523,24 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
       const previousTitle=(project.payload.figure as Partial<FigureDocument>|undefined)?.title??project.name
       const name=figure.value.title===previousTitle?project.name:figure.value.title
       const next=await productAPI<ProductProject>(projectURL(),mutation('PUT',{name,revision:project.revision,payload:{figure:JSON.parse(snapshot)},archived:false}))
+      if(disposed||activeProject.value?.id!==project.id||activeProject.value.revision>next.revision)return false
       activeProject.value=next;saved.value=JSON.stringify(figure.value)===snapshot;syncState.value=saved.value?'synced':'dirty';storageError.value='';return true
     } catch(error){saved.value=false;syncState.value=error instanceof ProductAPIError&&error.status===409?'conflict':'error';storageError.value=error instanceof Error?error.message:'保存失败';return false}
   }
-  async function reloadCloud(discard=false){
+  function unchangedDraft(version:number){
+    if(version===edits)return true
+    syncState.value='conflict'
+    storageError.value='操作期间画布已变化。新草稿已保留，请重新选择恢复方式。'
+    return false
+  }
+  async function reloadCloud(discard=false,version=edits){
     if(saving)await saving
     try{
       const latest=await productAPI<ProductProject>(projectURL())
+      if(disposed||activeProject.value?.id!==latest.id||latest.revision<activeProject.value.revision)return
+      if(discard&&!unchangedDraft(version))return
       activeAccess.value=latest
-      if(!discard&&latest.revision<=(activeProject.value?.revision??-1)){if(latest.revision===activeProject.value?.revision)activeProject.value=latest;return}
+      if(!discard&&latest.revision===activeProject.value.revision){activeProject.value=latest;return}
       if(!discard&&!saved.value){syncState.value='conflict';storageError.value='协作者更新了云端版本。你的草稿已保留，请选择恢复方式。';return}
       clearTimeout(autosave);hydrating=true
       figure.value=latest.payload.figure?editableFigure(latest.payload.figure):editableFigure({...createBlank(),title:latest.name})
@@ -539,16 +551,24 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
     await productAPI(projectURL('/checkpoints'),mutation('POST',{label,snapshot:{figure:clone(figure.value)}}))
     notice.value='草稿已保存为云端快照'
   }
+  let resolving=false
   async function resolveConflict(mode:'reload'|'checkpoint'|'force'){
+    if(resolving||disposed||syncState.value!=='conflict')return
+    resolving=true
+    const version=edits
     try{
       if(mode==='reload'){await reloadCloud(true);return}
       await checkpointDraft('冲突恢复前草稿')
-      if(mode==='checkpoint'){await reloadCloud(true);return}
+      if(disposed||!unchangedDraft(version))return
+      if(mode==='checkpoint'){await reloadCloud(true,version);return}
       const latest=await productAPI<ProductProject>(projectURL())
+      if(disposed||!unchangedDraft(version))return
       // Preserve the competing cloud version as well; another writer still gets a 409.
       await productAPI(projectURL('/checkpoints'),mutation('POST',{label:'强制同步前云端版本',snapshot:latest.payload}))
+      if(disposed||!unchangedDraft(version)||activeProject.value?.id!==latest.id||activeProject.value.revision>latest.revision)return
       activeProject.value=latest;syncState.value='dirty';await save()
     }catch(e){storageError.value=(e as Error).message;syncState.value='conflict'}
+    finally{resolving=false}
   }
   function importProject(text: string) {if(!writable.value)return;
     if (new TextEncoder().encode(text).length > maxProjectBytes) throw new Error('工程文件过大，限制为 8 MB')
@@ -610,7 +630,7 @@ export function createEditor(storage?:{read:()=>FigureDocument|undefined;save:(f
     addNode,addContainer, insertComponent,libraryDrag,dropLibraryItem,setCanvasSize, setStyle,applyTheme, setAccent, inheritAppearance, setLabel, update, move, moveSelection, beginDrag, endDrag, cancelDrag, setPosition, setSize, resize, alignSelection,
     arrangeSelection, applyLayout, materialEdit,calloutOpen,panelLayoutOpen,detailInsetOpen, applyPanels, publicationOpen, setPublication, scaleDialogId, applyScale, groupSelection, ungroupSelection, removeSelected, undo, redo, save, importProject, newProject, toggleConnect,
     referenceId, referenceMode, referenceOpacity, evidenceRegion, activeReference, addReference,addDraftReference, editReference, fitActiveReference, removeReference, bindEvidence, clearEvidence,
-    openAssistant, closeAssistant, requestSelectionEdit, assistantEditIds, assistantSeed, assistantReferenceId, assistantTask, requestReconstruction, imageDraftPlan, requestImageDraft, textTarget, textEdit, beginTextEdit, finishTextEdit, formatText, paintSelection, addIcon, applyPalette, useMaterialPrompt, setNodeStructure, fitStructure,
+    draftVersion, openAssistant, closeAssistant, requestSelectionEdit, assistantEditIds, assistantSeed, assistantReferenceId, assistantTask, requestReconstruction, imageDraftPlan, requestImageDraft, textTarget, textEdit, beginTextEdit, finishTextEdit, formatText, paintSelection, addIcon, applyPalette, useMaterialPrompt, setNodeStructure, fitStructure,
     structureExpandId,selectedPathPoint,expandSelectedStructure,dragPathPoint,setPathPoint,addPathBend,removePathBend,detachPath,bindPathEndpoint,dragPathControl,setPathControl,changePathSegment,addNamedPort,setNamedPort,dragNamedPort,removeNamedPort }
 }
 export type Editor = ReturnType<typeof createEditor>
