@@ -493,4 +493,47 @@ describe('Harness response validation and figure review', () => {
     expect(harness.proposal.value).toBeNull(); expect(harness.reviewFigure.value).not.toBeNull(); expect(harness.busy.value).toBe(false)
     harness.dispose()
   })
+
+  it('compiles standalone coordinate-free layoutSpec responses into native editable candidates and rejects mixed or coordinate payloads', () => {
+    const base = createExample(), before = clone(base)
+    const spec = {
+      version: '1.0',
+      meta: { title: 'Encoder-Decoder Pipeline', direction: 'LR', density: 'balanced', targetWidthMm: 174 },
+      root: {
+        id: 'main',
+        kind: 'row',
+        children: [
+          { id: 'img', kind: 'io', label: 'Image $x$' },
+          { id: 'enc', kind: 'trapezoid', label: 'Encoder', dir: 'compress', role: 'primary' },
+          { id: 'dec', kind: 'trapezoid', label: 'Decoder', dir: 'expand', role: 'memory' },
+        ],
+      },
+      edges: [
+        { from: 'img', to: 'enc' },
+        { from: 'enc', to: 'dec', label: '$z$' },
+      ],
+    }
+    const result = parseHarnessResponse(JSON.stringify({ message: 'Compiled cleanly', layoutSpec: spec }), base)
+    expect(result.figure).not.toBeNull()
+    expect(result.figure!.title).toBe('Encoder-Decoder Pipeline')
+    expect(result.figure!.nodes.length).toBeGreaterThanOrEqual(3)
+    expect(result.figure!.edges).toHaveLength(2)
+    expect(base).toEqual(before)
+    expect(() => parseHarnessResponse(JSON.stringify({ message: 'Bad coords', layoutSpec: { ...spec, root: { ...spec.root, x: 10 } } }), base)).toThrow('禁止写入 x')
+    expect(() => parseHarnessResponse(JSON.stringify({ message: 'Mixed', figure: createBlank(), layoutSpec: spec }), base)).toThrow('单独提交')
+
+    const lockedBase = createExample()
+    lockedBase.publication = { version: 1, widthMm: 88.9, minFontPt: 9, minStrokePt: 0.6, showTitle: true }
+    lockedBase.canvas.titleHidden = false
+    const lockedRes = parseHarnessResponse(JSON.stringify({
+      message: 'Respect publication settings',
+      layoutSpec: {
+        meta: { title: 'Locked Pub' },
+        root: { id: 'r', kind: 'row', children: [{ id: 'a', kind: 'module', label: 'A' }, { id: 'b', kind: 'module', label: 'B' }] },
+        edges: [{ from: 'a', to: 'b' }],
+      },
+    }), lockedBase)
+    expect(lockedRes.figure?.publication).toEqual({ version: 1, widthMm: 88.9, minFontPt: 9, minStrokePt: 0.6, showTitle: true })
+    expect(lockedRes.figure?.canvas.titleHidden).toBeUndefined()
+  })
 })

@@ -3,9 +3,27 @@ import { anchor, type FigureDocument, type FigureEdge, type FigureNode, type Por
 import { ancestors, commonContainer, contentBounds, findObject, isVisible, type Rect } from './geometry.ts'
 
 export interface Point { x: number; y: number }
-export interface EdgeRoute { points: Point[]; cubic?:[Point,Point,Point,Point]; status: 'clear' | 'blocked'; reason?: string }
+export interface EdgeRoute {
+  points: Point[]
+  cubic?: [Point, Point, Point, Point]
+  status: 'clear' | 'blocked'
+  reason?: string
+  /** Obstacle-avoiding label center computed by coordinated multi-edge routing. */
+  labelPoint?: Point
+  /** Bus split/merge junction dots when sibling edges share a trunk. */
+  junctions?: Point[]
+}
 export type FigureRoutes = Map<string, EdgeRoute>
-export interface StrokeBarrier { a:Point; b:Point }
+export interface StrokeBarrier { a: Point; b: Point }
+export interface RoutedSegment { edgeId: string; source: string; target: string; a: Point; b: Point }
+export interface RouteCrowdingSummary {
+  blocked: number
+  overlaps: number
+  crossings: number
+  crowdedLabels: number
+  score: number
+  suggestedGap?: number
+}
 /** Crossing or overlapping ink; contact at a shared endpoint remains allowed. */
 export function segmentsCross(a:Point,b:Point,c:Point,d:Point){
   const cross=(a:Point,b:Point)=>a.x*b.y-a.y*b.x,r={x:b.x-a.x,y:b.y-a.y},s={x:d.x-c.x,y:d.y-c.y},q={x:c.x-a.x,y:c.y-a.y},det=cross(r,s)
@@ -17,6 +35,8 @@ export function segmentsCross(a:Point,b:Point,c:Point,d:Point){
 }
 interface Obstacle extends Rect { id: string }
 const clearance = 8, bendCost = 18, epsilon = 0.00001
+const overlapCost = 180, proximityCost = 45, crossCost = 65, laneSpacing = 8, minSeparation = 5
+const portPitch = 16, minPortPitch = 10, maxPortMargin = 12
 const directions: Record<Port, number> = { right: 0, bottom: 1, left: 2, top: 3 }
 const vectors = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const
 const same = (a: Point, b: Point) => Math.abs(a.x - b.x) < epsilon && Math.abs(a.y - b.y) < epsilon
@@ -24,6 +44,66 @@ const distance = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.
 const inside = (p: Point, r: Rect) => p.x > r.x + epsilon && p.x < r.x + r.width - epsilon && p.y > r.y + epsilon && p.y < r.y + r.height - epsilon
 const inArea = (p: Point, r: Rect) => p.x >= r.x - epsilon && p.y >= r.y - epsilon && p.x <= r.x + r.width + epsilon && p.y <= r.y + r.height + epsilon
 const expand = (r: Rect, id: string,padding=clearance): Obstacle => ({ id, x: r.x - padding, y: r.y - padding, width: r.width + padding * 2, height: r.height + padding * 2 })
+
+function overlap1D(a0: number, a1: number, b0: number, b1: number) {
+  return Math.min(Math.max(a0, a1), Math.max(b0, b1)) - Math.max(Math.min(a0, a1), Math.min(b0, b1))
+}
+
+function segmentOverlapAndCross(a: Point, b: Point, c: Point, d: Point): { overlap: number; closeParallel: boolean; crossing: boolean } {
+  const aH = Math.abs(a.y - b.y) < epsilon, aV = Math.abs(a.x - b.x) < epsilon
+  const cH = Math.abs(c.y - d.y) < epsilon, cV = Math.abs(c.x - d.x) < epsilon
+  if (aH && cH) {
+    const ov = overlap1D(a.x, b.x, c.x, d.x)
+    const dy = Math.abs(a.y - c.y)
+    if (dy < 0.5 && ov > 1) return { overlap: ov, closeParallel: false, crossing: false }
+    if (dy >= 0.5 && dy < minSeparation && ov > 4) return { overlap: 0, closeParallel: true, crossing: false }
+    return { overlap: 0, closeParallel: false, crossing: false }
+  }
+  if (aV && cV) {
+    const ov = overlap1D(a.y, b.y, c.y, d.y)
+    const dx = Math.abs(a.x - c.x)
+    if (dx < 0.5 && ov > 1) return { overlap: ov, closeParallel: false, crossing: false }
+    if (dx >= 0.5 && dx < minSeparation && ov > 4) return { overlap: 0, closeParallel: true, crossing: false }
+    return { overlap: 0, closeParallel: false, crossing: false }
+  }
+  if (aH && cV) {
+    const cross = c.x > Math.min(a.x, b.x) + 1 && c.x < Math.max(a.x, b.x) - 1
+      && a.y > Math.min(c.y, d.y) + 1 && a.y < Math.max(c.y, d.y) - 1
+    return { overlap: 0, closeParallel: false, crossing: cross }
+  }
+  if (aV && cH) {
+    const cross = a.x > Math.min(c.x, d.x) + 1 && a.x < Math.max(c.x, d.x) - 1
+      && c.y > Math.min(a.y, b.y) + 1 && c.y < Math.max(a.y, b.y) - 1
+    return { overlap: 0, closeParallel: false, crossing: cross }
+  }
+  return { overlap: 0, closeParallel: false, crossing: segmentsCross(a, b, c, d) }
+}
+
+function segmentSoftPenalty(a: Point, b: Point, existing: RoutedSegment[], current?: { edgeId: string; source: string; target: string }): number {
+  if (!existing.length) return 0
+  let penalty = 0
+  for (const seg of existing) {
+    if (current && seg.edgeId === current.edgeId) continue
+    const rel = segmentOverlapAndCross(a, b, seg.a, seg.b)
+    if (rel.overlap > 1) {
+      // Allow brief trunk sharing at a shared endpoint; penalize unrelated collinear overlap heavily.
+      const sharedEndpoint = current && (seg.source === current.source || seg.target === current.target)
+      penalty += sharedEndpoint ? 12 + rel.overlap * 0.25 : overlapCost + rel.overlap * 2
+    } else if (rel.closeParallel) {
+      penalty += proximityCost
+    } else if (rel.crossing) {
+      penalty += crossCost
+    }
+  }
+  return penalty
+}
+
+function pathSoftPenalty(points: Point[], existing: RoutedSegment[], current?: { edgeId: string; source: string; target: string }): number {
+  if (!existing.length) return 0
+  let total = 0
+  for (let i = 1; i < points.length; i++) total += segmentSoftPenalty(points[i - 1]!, points[i]!, existing, current)
+  return total
+}
 
 export function segmentHitsRect(a: Point, b: Point, r: Rect): boolean {
   if (Math.abs(a.y - b.y) < epsilon) return a.y > r.y + epsilon && a.y < r.y + r.height - epsilon && Math.max(a.x, b.x) > r.x + epsilon && Math.min(a.x, b.x) < r.x + r.width - epsilon
@@ -70,28 +150,77 @@ function noReversals(points: Point[]) {
   return true
 }
 
+function pointOnSegment(p: Point, a: Point, b: Point): boolean {
+  const dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy
+  if (len2 < 1e-8) return same(p, a)
+  if (Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) > 1e-4 * Math.sqrt(len2)) return false
+  const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2
+  return t >= -1e-5 && t <= 1 + 1e-5
+}
+
 /** A deterministic A* over obstacle/terminal coordinates. Direction is part of the state to charge bends. */
-function search(start: Point, target: Point, from: number, to: number, obstacles: Obstacle[], area: Rect,barriers:StrokeBarrier[]=[]): Point[] | undefined {
+function search(
+  start: Point,
+  target: Point,
+  from: number,
+  to: number,
+  obstacles: Obstacle[],
+  area: Rect,
+  barriers: StrokeBarrier[] = [],
+  existingSegments: RoutedSegment[] = [],
+  currentEdge?: { edgeId: string; source: string; target: string },
+): Point[] | undefined {
   if (same(start, target)) return [start]
+  // Inject a bounded set of nearby parallel lanes around existing segments so edges can separate cleanly.
+  const laneCoords = (axis: 'x' | 'y') => {
+    if (!existingSegments.length) return [] as number[]
+    const minX = Math.min(start.x, target.x) - 80, maxX = Math.max(start.x, target.x) + 80
+    const minY = Math.min(start.y, target.y) - 80, maxY = Math.max(start.y, target.y) + 80
+    const extra: number[] = []
+    for (const seg of existingSegments) {
+      if (currentEdge && seg.edgeId === currentEdge.edgeId) continue
+      const sMinX = Math.min(seg.a.x, seg.b.x), sMaxX = Math.max(seg.a.x, seg.b.x)
+      const sMinY = Math.min(seg.a.y, seg.b.y), sMaxY = Math.max(seg.a.y, seg.b.y)
+      if (sMaxX < minX || sMinX > maxX || sMaxY < minY || sMinY > maxY) continue
+      if (axis === 'x' && Math.abs(seg.a.x - seg.b.x) < epsilon) {
+        extra.push(seg.a.x - laneSpacing, seg.a.x + laneSpacing)
+      } else if (axis === 'y' && Math.abs(seg.a.y - seg.b.y) < epsilon) {
+        extra.push(seg.a.y - laneSpacing, seg.a.y + laneSpacing)
+      }
+      if (extra.length >= 24) break
+    }
+    return extra
+  }
   const coordinates = (axis: 'x' | 'y', size: 'width' | 'height') => [...new Set([
     area[axis], area[axis] + area[size], start[axis], target[axis],
     ...obstacles.flatMap(o => [o[axis], o[axis] + o[size]]),
-    ...barriers.flatMap(s=>[Math.min(s.a[axis],s.b[axis])-clearance,Math.max(s.a[axis],s.b[axis])+clearance]),
+    ...barriers.flatMap(s => [Math.min(s.a[axis], s.b[axis]) - clearance, Math.max(s.a[axis], s.b[axis]) + clearance]),
+    ...laneCoords(axis),
   ])].filter(v => v >= area[axis] - epsilon && v <= area[axis] + area[size] + epsilon).sort((a, b) => a - b)
   const xs = coordinates('x', 'width'), ys = coordinates('y', 'height'), cols = xs.length, rows = ys.length
   const startIndex = ys.indexOf(start.y) * cols + xs.indexOf(start.x), targetIndex = ys.indexOf(target.y) * cols + xs.indexOf(target.x)
   const point = (index: number): Point => ({ x: xs[index % cols]!, y: ys[Math.floor(index / cols)]! })
   const key = (index: number, dir: number) => index * 4 + dir
   const initial = key(startIndex, from), costs = new Map([[initial, 0]]), previous = new Map<number, number>()
-  const validity = new Map<number, boolean>(), segments = new Map<string, boolean>()
+  const validity = new Map<number, boolean>(), segments = new Map<string, boolean>(), softCache = new Map<string, number>()
   function valid(index: number) {
-    if (!validity.has(index)) validity.set(index, !obstacles.some(o => inside(point(index), o)))
+    if (!validity.has(index)) {
+      const p = point(index)
+      validity.set(index, !obstacles.some(o => inside(p, o))
+        && (index === startIndex || index === targetIndex || !barriers.some(s => pointOnSegment(p, s.a, s.b))))
+    }
     return validity.get(index)!
   }
   function visible(a: number, b: number) {
     const id = `${Math.min(a, b)}-${Math.max(a, b)}`
     if (!segments.has(id)) segments.set(id, !obstacles.some(o => segmentHitsRect(point(a), point(b), o))&&!barriers.some(s=>segmentsCross(point(a),point(b),s.a,s.b)))
     return segments.get(id)!
+  }
+  function softCost(a: number, b: number) {
+    if (!existingSegments.length) return 0
+    const id = `${Math.min(a, b)}-${Math.max(a, b)}`
+    if (!softCache.has(id)) softCache.set(id, segmentSoftPenalty(point(a), point(b), existingSegments, currentEdge))
+    return softCache.get(id)!
   }
   interface Entry { key: number; score: number; value: number; order: number }
   const heap: Entry[] = []; let order = 0
@@ -131,7 +260,7 @@ function search(start: Point, target: Point, from: number, to: number, obstacles
     for (let d = 0; d < 4; d++) {
       const next = neighbors[d]!
       if (next < 0 || d === (dir + 2) % 4 || !valid(next) || !visible(index, next) || (next === targetIndex && d === to)) continue
-      const value = entry.value + distance(point(index), point(next)) + (d !== dir ? bendCost : 0) + (next === targetIndex && d !== (to + 2) % 4 ? bendCost : 0)
+      const value = entry.value + distance(point(index), point(next)) + (d !== dir ? bendCost : 0) + (next === targetIndex && d !== (to + 2) % 4 ? bendCost : 0) + softCost(index, next)
       const state = key(next, d)
       if (value >= (costs.get(state) ?? Infinity)) continue
       costs.set(state, value); previous.set(state, entry.key)
@@ -156,12 +285,20 @@ function lead(anchor: Point, dir: number, own: Obstacle, obstacles: Obstacle[], 
   return { x: anchor.x + dx * length, y: anchor.y + dy * length }
 }
 
-export function routeEdge(doc: FigureDocument, edge: FigureEdge, fixed?:{source:Point;target:Point;area?:Rect;barriers?:StrokeBarrier[]}): EdgeRoute {
-  const barriers=fixed?.barriers??[],crosses=(a:Point,b:Point)=>barriers.some(s=>segmentsCross(a,b,s.a,s.b))
+export function routeEdge(
+  doc: FigureDocument,
+  edge: FigureEdge,
+  fixed?: { source?: Point; target?: Point; area?: Rect; barriers?: StrokeBarrier[]; existingSegments?: RoutedSegment[] },
+): EdgeRoute {
+  const barriers = fixed?.barriers ?? [], crosses = (a: Point, b: Point) => barriers.some(s => segmentsCross(a, b, s.a, s.b))
+  const existing = fixed?.existingSegments ?? []
+  const currentRef = { edgeId: edge.id, source: edge.source, target: edge.target }
   const endpoint=(id:string):FigureNode=>{const o=findObject(doc,id)!;return 'kind'in o?o:{...o,parentId:o.parentId??'stage',kind:'rectangle',label:o.title,reconstruction:undefined}}
   const source=endpoint(edge.source),target=endpoint(edge.target)
-  const [sx, sy] = fixed?[fixed.source.x,fixed.source.y]:anchor(source, edge.sourcePort), [tx, ty] = fixed?[fixed.target.x,fixed.target.y]:anchor(target, edge.targetPort)
-  const start = fixed?.source??{ x: sx, y: sy }, end = fixed?.target??{ x: tx, y: ty }, from = directions[edge.sourcePort], to = directions[edge.targetPort]
+  const [defaultSx, defaultSy] = anchor(source, edge.sourcePort), [defaultTx, defaultTy] = anchor(target, edge.targetPort)
+  const start = fixed?.source ?? { x: defaultSx, y: defaultSy }, end = fixed?.target ?? { x: defaultTx, y: defaultTy }
+  const sx = start.x, sy = start.y, tx = end.x, ty = end.y
+  const from = directions[edge.sourcePort], to = directions[edge.targetPort]
   if(edge.routing==='curved'){
     const length=Math.max(32,Math.hypot(tx-sx,ty-sy)*.45)
     const control=(p:Point,side:Port,rotation=0)=>{const v=vectors[directions[side]]!,r=rotation*Math.PI/180;return{x:p.x+length*(v[0]*Math.cos(r)-v[1]*Math.sin(r)),y:p.y+length*(v[0]*Math.sin(r)+v[1]*Math.cos(r))}}
@@ -219,7 +356,10 @@ export function routeEdge(doc: FigureDocument, edge: FigureEdge, fixed?:{source:
   const facing = (from + 2) % 4 === to && (from === 0 ? tx > sx : from === 1 ? ty > sy : from === 2 ? sx > tx : sy > ty)
   const aligned = Math.abs(sx - tx) < epsilon || Math.abs(sy - ty) < epsilon
   if (facing && aligned && direction(start, end) === from && inArea(start, area) && inArea(end, area)
-    && !crosses(start,end)&& !obstacles.some(o => o.id !== sourceBox.id && o.id !== targetBox.id && segmentHitsRect(start, end, o))) return { points: [start, end], status: 'clear' }
+    && !crosses(start, end) && !obstacles.some(o => o.id !== sourceBox.id && o.id !== targetBox.id && segmentHitsRect(start, end, o))) {
+    const direct = [start, end]
+    if (!existing.length || pathSoftPenalty(direct, existing, currentRef) === 0) return { points: direct, status: 'clear' }
+  }
   const half = (from % 2 === 0 ? Math.abs(tx - sx) : Math.abs(ty - sy)) / 2
   const required = clearance + (from % 2 === 0 && (source.kind === 'projection' || target.kind === 'projection') ? 9 : 0)
   const limit = facing && half >= required ? half : Infinity
@@ -229,20 +369,313 @@ export function routeEdge(doc: FigureDocument, edge: FigureEdge, fixed?:{source:
   if (!first || !last||crosses(start,first)||crosses(last,end)) return { points: fallback, status: 'blocked', reason: '端口朝向缺少避障空间，请调整端口、移动对象或扩大容器。' }
   const clear = (points: Point[]) => points.every(p => inArea(p, area)) && points.slice(1).every((p, i) => !obstacles.some(o => segmentHitsRect(points[i]!, p, o))&&!crosses(points[i]!,p))
   const mx = (first.x + last.x) / 2, my = (first.y + last.y) / 2
-  const candidates = [
-    [first, { x: last.x, y: first.y }, last], [first, { x: first.x, y: last.y }, last],
+  const rawCandidates: Point[][] = [
+    [first, { x: last.x, y: first.y }, last],
+    [first, { x: first.x, y: last.y }, last],
     [first, { x: mx, y: first.y }, { x: mx, y: last.y }, last],
     [first, { x: first.x, y: my }, { x: last.x, y: my }, last],
-  ].map(simplifyPoints).filter(points => clear(points) && noReversals(simplifyPoints([start, ...points, end])))
-  if (candidates.length) {
-    candidates.sort((a, b) => routeCost(simplifyPoints([start, ...a, end])) - routeCost(simplifyPoints([start, ...b, end])))
-    return { points: simplifyPoints([start, ...candidates[0]!, end]), status: 'clear' }
+  ]
+  if (existing.length) {
+    for (const shift of [-laneSpacing, laneSpacing, -laneSpacing * 2, laneSpacing * 2]) {
+      rawCandidates.push(
+        [first, { x: mx + shift, y: first.y }, { x: mx + shift, y: last.y }, last],
+        [first, { x: first.x, y: my + shift }, { x: last.x, y: my + shift }, last],
+      )
+    }
   }
-  const path = search(first, last, from, to, obstacles, area,barriers)
-  if (path) return { points: simplifyPoints([start, ...path, end]), status: 'clear' }
+  const fullScore = (pts: Point[]) => routeCost(pts) + pathSoftPenalty(pts, existing, currentRef)
+  const candidates = rawCandidates
+    .map(points => simplifyPoints(points))
+    .filter(points => clear(points) && noReversals(simplifyPoints([start, ...points, end])))
+    .map(points => simplifyPoints([start, ...points, end]))
+  if (facing && aligned && direction(start, end) === from && inArea(start, area) && inArea(end, area)
+    && !crosses(start, end) && !obstacles.some(o => o.id !== sourceBox.id && o.id !== targetBox.id && segmentHitsRect(start, end, o))) {
+    candidates.push([start, end])
+  }
+  let best: Point[] | undefined
+  if (candidates.length) {
+    candidates.sort((a, b) => fullScore(a) - fullScore(b))
+    best = candidates[0]!
+    if (!existing.length || pathSoftPenalty(best, existing, currentRef) === 0) return { points: best, status: 'clear' }
+  }
+  const path = search(first, last, from, to, obstacles, area, barriers, existing, currentRef)
+  if (path) {
+    const searched = simplifyPoints([start, ...path, end])
+    if (!best || fullScore(searched) < fullScore(best)) best = searched
+  }
+  if (best) return { points: best, status: 'clear' }
   return { points: fallback, status: 'blocked', reason: '未找到容器内的无碰撞折线路径，请调整布局或端口。' }
 }
-export function routeFigure(doc: FigureDocument): FigureRoutes { return new Map(doc.edges.map(e => [e.id, routeEdge(doc, e)])) }
+
+/** Spread multiple auto-orthogonal edges attached to the same side of a node or container. */
+function computeSpreadAnchors(doc: FigureDocument): Map<string, { source?: Point; target?: Point }> {
+  type Slot = { edge: FigureEdge; role: 'source' | 'target'; objectId: string; side: Port; peerCoord: number }
+  const groups = new Map<string, Slot[]>()
+  const objCenter = (id: string) => {
+    const o = findObject(doc, id)
+    return o ? { x: o.x + o.width / 2, y: o.y + o.height / 2 } : { x: 0, y: 0 }
+  }
+  const spreadableNodeKinds = new Set(['module', 'tokens', 'tensor', 'queue', 'rectangle', 'text', 'image', 'callout'])
+  const canSpread = (id: string, side: Port) => {
+    const o = findObject(doc, id)
+    if (!o) return false
+    if ('rotation' in o && o.rotation && Math.abs(o.rotation % 360) > 1e-4) return false
+    if ('kind' in o && (o.socket || !spreadableNodeKinds.has(o.kind))) return false
+    const span = side === 'left' || side === 'right' ? o.height : o.width
+    return span >= 28
+  }
+  for (const edge of doc.edges) {
+    if (edge.routing === 'manual' || edge.routing === 'straight' || edge.routing === 'curved') continue
+    if (!isVisible(doc, edge.source) || !isVisible(doc, edge.target)) continue
+    const sc = objCenter(edge.source), tc = objCenter(edge.target)
+    if (canSpread(edge.source, edge.sourcePort)) {
+      const k = `${edge.source}:${edge.sourcePort}`
+      const peerCoord = edge.sourcePort === 'left' || edge.sourcePort === 'right' ? tc.y : tc.x
+      groups.set(k, [...(groups.get(k) ?? []), { edge, role: 'source', objectId: edge.source, side: edge.sourcePort, peerCoord }])
+    }
+    if (canSpread(edge.target, edge.targetPort)) {
+      const k = `${edge.target}:${edge.targetPort}`
+      const peerCoord = edge.targetPort === 'left' || edge.targetPort === 'right' ? sc.y : sc.x
+      groups.set(k, [...(groups.get(k) ?? []), { edge, role: 'target', objectId: edge.target, side: edge.targetPort, peerCoord }])
+    }
+  }
+  const result = new Map<string, { source?: Point; target?: Point }>()
+  for (const slots of groups.values()) {
+    if (slots.length < 2) continue
+    const first = slots[0]!
+    const o = findObject(doc, first.objectId)!
+    const verticalEdge = first.side === 'left' || first.side === 'right'
+    const span = verticalEdge ? o.height : o.width
+    const margin = Math.min(maxPortMargin, span * 0.18)
+    const usable = span - margin * 2
+    if (usable < (slots.length - 1) * minPortPitch) continue
+    const step = Math.min(portPitch, usable / (slots.length - 1))
+    const totalSpan = step * (slots.length - 1)
+    const [baseX, baseY] = anchor(o, first.side)
+    const ordered = [...slots].sort((a, b) => a.peerCoord - b.peerCoord || a.edge.id.localeCompare(b.edge.id))
+    ordered.forEach((slot, i) => {
+      const offset = -totalSpan / 2 + i * step
+      const pt: Point = verticalEdge ? { x: baseX, y: Math.round((baseY + offset) * 10) / 10 } : { x: Math.round((baseX + offset) * 10) / 10, y: baseY }
+      const entry = result.get(slot.edge.id) ?? {}
+      entry[slot.role] = pt
+      result.set(slot.edge.id, entry)
+    })
+  }
+  return result
+}
+
+function estimateLabelBox(label: string, center: Point): Rect {
+  const textWidth = [...label].reduce((sum, ch) => sum + 12 * (ch.codePointAt(0)! > 255 ? 1 : /[ilI.,:;!' ]/.test(ch) ? 0.35 : /[MW@]/.test(ch) ? 0.85 : 0.58), 0)
+  const width = textWidth + 16, height = 24
+  return { x: center.x - width / 2, y: center.y - height / 2, width, height }
+}
+
+function rectsOverlap(a: Rect, b: Rect, pad = 1): boolean {
+  return a.x < b.x + b.width + pad && a.x + a.width + pad > b.x && a.y < b.y + b.height + pad && a.y + a.height + pad > b.y
+}
+
+function boxHitsBorder(box: Rect, container: Rect): boolean {
+  const stroke = 2
+  const edges: [Point, Point][] = [
+    [{ x: container.x, y: container.y }, { x: container.x + container.width, y: container.y }],
+    [{ x: container.x, y: container.y + container.height }, { x: container.x + container.width, y: container.y + container.height }],
+    [{ x: container.x, y: container.y }, { x: container.x, y: container.y + container.height }],
+    [{ x: container.x + container.width, y: container.y }, { x: container.x + container.width, y: container.y + container.height }],
+  ]
+  const inflated: Rect = { x: box.x - stroke, y: box.y - stroke, width: box.width + stroke * 2, height: box.height + stroke * 2 }
+  return edges.some(([a, b]) => segmentHitsRect(a, b, inflated))
+}
+
+function placeEdgeLabels(doc: FigureDocument, routes: FigureRoutes): void {
+  const labeled = doc.edges.filter(e => e.label && isVisible(doc, e.source) && isVisible(doc, e.target))
+  if (!labeled.length) return
+  const nodeBoxes: Rect[] = doc.nodes
+    .filter(n => isVisible(doc, n.id) && n.kind !== 'port' && (n.kind !== 'path' || n.path?.points.some(p => p.close)))
+    .map(n => ({ x: n.x, y: n.y, width: n.width, height: n.height }))
+  const containerFrames: Rect[] = doc.containers
+    .filter(c => c.id !== 'stage' && isVisible(doc, c.id) && c.visual?.stroke !== 'none')
+    .map(c => ({ x: c.x, y: c.y, width: c.width, height: c.height }))
+  const containerTitles: Rect[] = doc.containers
+    .filter(c => isVisible(doc, c.id) && c.role !== 'component' && !c.titleDetached)
+    .map(c => ({ x: c.x + 8, y: c.y + 4, width: Math.min(c.width - 16, Math.max(80, c.title.length * 14)), height: 34 }))
+  const placedLabels: Rect[] = []
+  const visibleEdgeIds = new Set(doc.edges.filter(e => isVisible(doc, e.source) && isVisible(doc, e.target)).map(e => e.id))
+  const allSegments: { edgeId: string; a: Point; b: Point }[] = []
+  for (const [edgeId, route] of routes) {
+    if (!visibleEdgeIds.has(edgeId)) continue
+    for (let i = 1; i < route.points.length; i++) allSegments.push({ edgeId, a: route.points[i - 1]!, b: route.points[i]! })
+  }
+  const canvasArea: Rect = { x: 2, y: 2, width: doc.canvas.width - 4, height: doc.canvas.height - 4 }
+
+  for (const edge of labeled) {
+    const route = routes.get(edge.id)
+    if (!route) continue
+    if (edge.labelPosition !== undefined) {
+      const pt = routePoint(route, edge.labelPosition)
+      placedLabels.push(estimateLabelBox(edge.label!, pt))
+      continue
+    }
+    const candidates: { pt: Point; bias: number }[] = []
+    for (const [pos, bias] of [[0.5, 0], [0.42, 4], [0.58, 4], [0.32, 9], [0.68, 9], [0.22, 16], [0.78, 16]] as const) {
+      const p = routePoint(route, pos)
+      candidates.push({ pt: p, bias })
+    }
+    // Also propose midpoints of each orthogonal segment and slight perpendicular offsets.
+    if (!route.cubic && route.points.length >= 2) {
+      for (let i = 1; i < route.points.length; i++) {
+        const a = route.points[i - 1]!, b = route.points[i]!
+        const len = distance(a, b)
+        if (len < 24) continue
+        const mid: Point = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+        candidates.push({ pt: mid, bias: 2 })
+        if (Math.abs(a.y - b.y) < epsilon) {
+          candidates.push({ pt: { x: mid.x, y: mid.y - 16 }, bias: 12 }, { pt: { x: mid.x, y: mid.y + 16 }, bias: 12 })
+        } else if (Math.abs(a.x - b.x) < epsilon) {
+          candidates.push({ pt: { x: mid.x + 18, y: mid.y }, bias: 14 }, { pt: { x: mid.x - 18, y: mid.y }, bias: 14 })
+        }
+      }
+    }
+    let bestPt = candidates[0]!.pt
+    let bestScore = Infinity
+    for (const cand of candidates) {
+      const box = estimateLabelBox(edge.label!, cand.pt)
+      let score = cand.bias
+      if (box.x < canvasArea.x || box.y < canvasArea.y || box.x + box.width > canvasArea.x + canvasArea.width || box.y + box.height > canvasArea.y + canvasArea.height) score += 500
+      for (const n of nodeBoxes) if (rectsOverlap(box, n, 2)) score += 260
+      for (const t of containerTitles) if (rectsOverlap(box, t, 2)) score += 180
+      for (const l of placedLabels) if (rectsOverlap(box, l, 2)) score += 220
+      for (const f of containerFrames) if (boxHitsBorder(box, f)) score += 110
+      for (const seg of allSegments) if (seg.edgeId !== edge.id && segmentHitsRect(seg.a, seg.b, box)) score += 140
+      if (score < bestScore) {
+        bestScore = score
+        bestPt = cand.pt
+        if (score === 0) break
+      }
+    }
+    route.labelPoint = bestPt
+    placedLabels.push(estimateLabelBox(edge.label!, bestPt))
+  }
+}
+
+/** Detect trunk split/merge junctions when edges sharing an endpoint overlap on their first or last segment. */
+function collectBusJunctions(doc: FigureDocument, routes: FigureRoutes): void {
+  const byEndpoint = new Map<string, { edge: FigureEdge; route: EdgeRoute; fromEnd: boolean }[]>()
+  for (const edge of doc.edges) {
+    if (!isVisible(doc, edge.source) || !isVisible(doc, edge.target)) continue
+    const route = routes.get(edge.id)
+    if (!route || route.status !== 'clear' || route.cubic || route.points.length < 3) continue
+    const sk = `s:${edge.source}:${edge.sourcePort}`, tk = `t:${edge.target}:${edge.targetPort}`
+    byEndpoint.set(sk, [...(byEndpoint.get(sk) ?? []), { edge, route, fromEnd: false }])
+    byEndpoint.set(tk, [...(byEndpoint.get(tk) ?? []), { edge, route, fromEnd: true }])
+  }
+  for (const group of byEndpoint.values()) {
+    if (group.length < 2) continue
+    for (let i = 0; i < group.length; i++) {
+      for (let j = i + 1; j < group.length; j++) {
+        const A = group[i]!, B = group[j]!
+        const pa = A.fromEnd ? [...A.route.points].reverse() : A.route.points
+        const pb = B.fromEnd ? [...B.route.points].reverse() : B.route.points
+        if (!same(pa[0]!, pb[0]!)) continue
+        const a1 = pa[1]!, b1 = pb[1]!
+        if (direction(pa[0]!, a1) !== direction(pb[0]!, b1)) continue
+        const da = distance(pa[0]!, a1), db = distance(pb[0]!, b1)
+        const split = da <= db ? a1 : b1
+        if (distance(pa[0]!, split) < 6) continue
+        if (Math.abs(da - db) < 0.5 && pa.length >= 3 && pb.length >= 3 && direction(a1, pa[2]!) === direction(b1, pb[2]!)) continue
+        const targetRoute = da <= db ? A.route : B.route
+        const list = targetRoute.junctions ?? []
+        if (!list.some(p => same(p, split))) {
+          list.push(split)
+          targetRoute.junctions = list
+        }
+      }
+    }
+  }
+}
+
+export function edgeLabelPosition(edge: FigureEdge, route: EdgeRoute): Point {
+  if (edge.labelPosition !== undefined) return routePoint(route, edge.labelPosition)
+  return route.labelPoint ?? routePoint(route, 0.5)
+}
+
+export function routeFigure(doc: FigureDocument): FigureRoutes {
+  const routes: FigureRoutes = new Map()
+  if (!doc.edges.length) return routes
+  const spread = computeSpreadAnchors(doc)
+  const existingByContainer = new Map<string, RoutedSegment[]>()
+  const edgeSpan = (e: FigureEdge) => {
+    const a = findObject(doc, e.source), b = findObject(doc, e.target)
+    if (!a || !b) return 0
+    return Math.abs(a.x + a.width / 2 - (b.x + b.width / 2)) + Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))
+  }
+  // Route manual/straight/curved edges first as fixed context, then shortest auto-orthogonal edges first.
+  const order = [...doc.edges].sort((a, b) => {
+    const fixedA = a.routing === 'manual' || a.routing === 'straight' || a.routing === 'curved' ? 0 : 1
+    const fixedB = b.routing === 'manual' || b.routing === 'straight' || b.routing === 'curved' ? 0 : 1
+    return fixedA - fixedB || edgeSpan(a) - edgeSpan(b) || a.id.localeCompare(b.id)
+  })
+  for (const edge of order) {
+    const visible = isVisible(doc, edge.source) && isVisible(doc, edge.target)
+    const containerId = commonContainer(doc, edge.source, edge.target)
+    const existingSegments = visible ? (existingByContainer.get(containerId) ?? []) : []
+    const anchors = visible ? spread.get(edge.id) : undefined
+    let route = routeEdge(doc, edge, anchors || existingSegments.length ? { ...anchors, existingSegments } : undefined)
+    // If port spreading caused a blocked port in a tight spot, gracefully fall back to the default midpoint anchor.
+    if (anchors && route.status === 'blocked') {
+      const fallbackRoute = routeEdge(doc, edge, existingSegments.length ? { existingSegments } : undefined)
+      if (fallbackRoute.status === 'clear') route = fallbackRoute
+    }
+    routes.set(edge.id, route)
+    if (visible && route.status === 'clear' && !route.cubic) {
+      for (let i = 1; i < route.points.length; i++) {
+        existingSegments.push({ edgeId: edge.id, source: edge.source, target: edge.target, a: route.points[i - 1]!, b: route.points[i]! })
+      }
+      existingByContainer.set(containerId, existingSegments)
+    }
+  }
+  collectBusJunctions(doc, routes)
+  placeEdgeLabels(doc, routes)
+  return routes
+}
+
+/** Summarize routing congestion (blocked edges, collinear overlaps, crossings, crowded labels) for layout feedback. */
+export function analyzeRouteCrowding(doc: FigureDocument, routes: FigureRoutes = routeFigure(doc)): RouteCrowdingSummary {
+  let blocked = 0, overlaps = 0, crossings = 0, crowdedLabels = 0, maxCrowdedLabelW = 0
+  const segments: RoutedSegment[] = []
+  const nodeBoxes: Rect[] = doc.nodes
+    .filter(n => isVisible(doc, n.id) && n.kind !== 'port' && n.kind !== 'path')
+    .map(n => ({ x: n.x, y: n.y, width: n.width, height: n.height }))
+  for (const edge of doc.edges) {
+    if (!isVisible(doc, edge.source) || !isVisible(doc, edge.target)) continue
+    const route = routes.get(edge.id)
+    if (!route) continue
+    if (route.status === 'blocked') blocked++
+    if (!route.cubic) {
+      for (let i = 1; i < route.points.length; i++) {
+        segments.push({ edgeId: edge.id, source: edge.source, target: edge.target, a: route.points[i - 1]!, b: route.points[i]! })
+      }
+    }
+    if (edge.label) {
+      const box = estimateLabelBox(edge.label, edgeLabelPosition(edge, route))
+      if (nodeBoxes.some(n => rectsOverlap(box, n, 1))) {
+        crowdedLabels++
+        maxCrowdedLabelW = Math.max(maxCrowdedLabelW, Math.ceil(box.width + 12))
+      }
+    }
+  }
+  for (let i = 0; i < segments.length; i++) {
+    for (let j = i + 1; j < segments.length; j++) {
+      const A = segments[i]!, B = segments[j]!
+      if (A.edgeId === B.edgeId) continue
+      const rel = segmentOverlapAndCross(A.a, A.b, B.a, B.b)
+      const sharedEndpoint = A.source === B.source || A.target === B.target
+      if (rel.overlap > 12 && !sharedEndpoint) overlaps++
+      else if (rel.crossing) crossings++
+    }
+  }
+  const score = blocked * 1000 + overlaps * 40 + crowdedLabels * 25 + crossings * 5
+  return { blocked, overlaps, crossings, crowdedLabels, score, ...(maxCrowdedLabelW ? { suggestedGap: maxCrowdedLabelW } : {}) }
+}
 export function routePath(route: EdgeRoute,cornerRadius=6): string {
   if(route.cubic){const [a,b,c,d]=route.cubic;return `M${a.x} ${a.y} C${b.x} ${b.y} ${c.x} ${c.y} ${d.x} ${d.y}`}
   const points = simplifyPoints(route.points)

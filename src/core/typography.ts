@@ -1,4 +1,5 @@
 import {measureTextEvidence} from './textGeometry.ts'
+import {containsInlineMath,measureRichMathLine,splitInlineMath} from './mathTypeset.ts'
 import {paperTextStyle,isPaperStyle} from './paperStyle.ts'
 import { fontStack } from '../data/materials.ts'
 import type { FigureContainer, FigureDocument, FigureNode, TextStyle } from './model.ts'
@@ -36,27 +37,40 @@ export function canvasContainerTextStyle(container:FigureContainer,theme?:Figure
 export const estimatedTextWidth=(value:string,size:number)=>[...value].reduce((n,char)=>n+size*(char.codePointAt(0)!>255?1:/[ilI.,:;!' ]/.test(char)?0.3:/[MW@]/.test(char)?0.85:0.57),0)
 export interface WrappedTextLayout{lines:string[];requiredLines:number;maxLines:number;truncated:boolean;overwide:boolean}
 /** The renderer and diagnostics share this deterministic estimate; it is not browser glyph measurement. */
-export function layoutWrappedText(value: string, width: number, size: number, maxLines = 20,style?:TextStyle):WrappedTextLayout {
+export function layoutWrappedText(value: string, width: number, size: number, maxLines = 20,style?:TextStyle,allowMath=true):WrappedTextLayout {
   const lines: string[] = []
+  const hasMath = allowMath && containsInlineMath(value)
+  const measureLine = (text: string) => hasMath && containsInlineMath(text)
+    ? measureRichMathLine(text, { ...style, size }).width
+    : style ? measureTextEvidence(text, { ...style, size }).width : estimatedTextWidth(text, size)
+  const tokenize = (paragraph: string): string[] => {
+    if (!hasMath || !containsInlineMath(paragraph)) return paragraph.match(/[\u3400-\u9fff]|[^\s\u3400-\u9fff]+|[ \t]+/gu) ?? []
+    const tokens: string[] = []
+    for (const seg of splitInlineMath(paragraph)) {
+      if (seg.kind === 'math') tokens.push(`$${seg.tex}$`)
+      else tokens.push(...(seg.value.match(/[\u3400-\u9fff]|[^\s\u3400-\u9fff]+|[ \t]+/gu) ?? []))
+    }
+    return tokens
+  }
   for (const paragraph of value.split('\n')) {
     let line = '', used = 0
-    const measure = (token: string) => style?measureTextEvidence(token,{...style,size}).width:estimatedTextWidth(token,size)
-    for (const token of paragraph.match(/[\u3400-\u9fff]|[^\s\u3400-\u9fff]+|[ \t]+/gu) ?? []) {
-      const advance = measure(token)
-      if (advance <= Math.max(size,width)) {
-        if (used + advance > Math.max(size,width) && line) { lines.push(line.trim()); line='';used=0 }
+    for (const token of tokenize(paragraph)) {
+      const atomicMath = token.startsWith('$') && token.endsWith('$') && token.length > 2
+      const advance = measureLine(token)
+      if (atomicMath || advance <= Math.max(size, width)) {
+        if (used + advance > Math.max(size, width) && line) { lines.push(line.trim()); line = ''; used = 0 }
         if (!line && !token.trim()) continue
         line += token; used += advance
       } else for (const char of token) {
-        const step = measure(char)
-        if (used+step>Math.max(size,width) && line) { lines.push(line.trim());line='';used=0 }
-        line+=char;used+=step
+        const step = measureLine(char)
+        if (used + step > Math.max(size, width) && line) { lines.push(line.trim()); line = ''; used = 0 }
+        line += char; used += step
       }
     }
     lines.push(line.trim())
   }
   const limit=Math.max(1,Math.floor(maxLines)),truncated=lines.length>limit
-  return{lines,requiredLines:lines.length,maxLines:limit,truncated,overwide:lines.some(line=>(style?measureTextEvidence(line,{...style,size}).width:estimatedTextWidth(line,size))>Math.max(0,width)+1e-6)}
+  return{lines,requiredLines:lines.length,maxLines:limit,truncated,overwide:lines.some(line=>measureLine(line)>Math.max(0,width)+1e-6)}
 }
 /** Explicit font sizes stay intact. Bound text by lines instead of shrinking a caption to unreadable pixels. */
 export const wrapText=(value:string,width:number,size:number,maxLines=20)=>layoutWrappedText(value,width,size,maxLines).lines

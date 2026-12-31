@@ -11,6 +11,7 @@ export function useCompactDrawing(input:HarnessRunInput,adopted?:CompositionReco
 
 const figurePatchGuide=`优先返回增量操作，不要重写当前工程。普通修改只需要对象 ID 与变化字段；未提及的几何、样式、数据和来源由程序保留。讨论或需要补充信息时返回 {"message":"说明"}。
 一次性 JSON：{"message":"说明","patch":{"base":"上下文 patchRevision","operations":[操作]}}。
+从空白画布重新构图时，也可单独返回无坐标声明式布局 {"message":"说明","layoutSpec":{"version":"1.0","meta":{"title":"图题","direction":"LR","density":"balanced","targetWidthMm":174},"root":{"id":"main","kind":"row","children":[...]},"edges":[...]}}（严禁写 x/y/width/height，由程序按印刷宽度分级回流并编译为可编辑图件）。
 流式绘图使用 JSONL，每行一个完整 JSON，不使用代码围栏：
 {"type":"start","protocol":"fastfigure.patch.v1","base":"上下文 patchRevision"}
 {"type":"patch","seq":1,"operations":[操作]}

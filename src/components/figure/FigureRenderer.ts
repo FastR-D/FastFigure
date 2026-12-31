@@ -27,6 +27,7 @@ export default defineComponent({
     interactive: { type: Boolean, default: false }, readOnly:{type:Boolean,default:false}, selectionOnly:{type:Boolean,default:false}, sourceId: { type: String, default: '' },
     dropTargetId:{type:String,default:''},
     highlightedId: { type: String, default: '' },
+    grayscale: { type: Boolean, default: false },
     connectMode:{type:Boolean,default:false},
     hoveredId:{type:String,default:''},dragging:{type:Boolean,default:false},connectorPreview:{type:Array as PropType<ArrowPoint[]>,default:()=>[]},
     spacingGuides:{type:Array as PropType<SpacingGuide[]>,default:()=>[]},
@@ -180,12 +181,18 @@ export default defineComponent({
         edit:(id,field)=>emit('edit',id,field as TextEditField),
       },{selectionOnly:(props.selectionOnly||props.readOnly),connectMode:props.connectMode,selectedIds:props.selectedIds}):[]
       const viewport = props.viewport ?? (props.interactive?{x:0,y:0,width:doc.canvas.width,height:doc.canvas.height}:outputFrame(doc))
+      const grayDefs = props.grayscale ? [h('defs', {}, [h('filter', { id: 'ff-luminance-gray', 'color-interpolation-filters': 'linearRGB' }, [h('feColorMatrix', { type: 'matrix', values: '0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0' })])])] : []
+      const paintedScene = props.interactive
+        ? [h('g', { 'data-paint-layer': '', 'pointer-events': 'none', 'aria-hidden': 'true', ...(props.grayscale ? { filter: 'url(#ff-luminance-gray)' } : {}) }, scene.map(render))]
+        : props.grayscale
+          ? [h('g', { filter: 'url(#ff-luminance-gray)' }, scene.map(render))]
+          : scene.map(render)
       return h('svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: `${viewport.x} ${viewport.y} ${viewport.width} ${viewport.height}`,
         ...(props.interactive?{tabindex:0}:{}),
         width: '100%', height: '100%', role: 'img', 'aria-label': doc.title, 'data-testid': props.interactive ? props.selectionOnly?'capture-canvas':'figure-canvas' : undefined,
         style: `display:block;touch-action:none;font-synthesis:weight style;font-family:${fontStack(props.figure.style.fontFamily)}`,
         onPointerdown: props.interactive ? (e: PointerEvent) => emit('backgroundDown', e) : undefined,
-      }, [...(props.interactive?[h('g',{'data-paint-layer':'','pointer-events':'none','aria-hidden':'true'},scene.map(render))]:scene.map(render)),...hits,...overlay])
+      }, [...grayDefs, ...paintedScene, ...hits, ...overlay])
     }
   },
 })

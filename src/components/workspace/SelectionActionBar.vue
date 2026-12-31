@@ -9,7 +9,7 @@ import {useEditor} from '../../composables/useEditor'
 import {bounds,findObject,isLocked,resolveStyle,rotatedBounds,type AlignMode} from '../../core/geometry'
 import {canvasNodeTextStyle,canvasContainerTextStyle,resolvedTextStyle} from '../../core/typography'
 import {figurePaint} from '../../core/paint'
-import {routePoint} from '../../core/routing'
+import {edgeLabelPosition} from '../../core/routing'
 const props=defineProps<{hidden:boolean;pan:{x:number;y:number}}>()
 const editor=useEditor(),bar=ref<HTMLElement|null>(null),position=ref({left:'0px',top:'0px'}),ready=ref(false)
 const multiple=computed(()=>editor.selectedIds.value.length>1),edge=editor.selectedEdge
@@ -20,7 +20,7 @@ const style=computed(()=>{const o=object.value;return o?'kind' in o?canvasNodeTe
 const paint=computed(()=>figurePaint(editor.activeStyle.value,object.value?.visual?.colorIndex))
 const alignments:{mode:AlignMode;label:string}[]=[{mode:'left',label:'左对齐'},{mode:'center',label:'水平居中'},{mode:'right',label:'右对齐'},{mode:'top',label:'顶对齐'},{mode:'middle',label:'垂直居中'},{mode:'bottom',label:'底对齐'},{mode:'distribute-x',label:'水平等距'},{mode:'distribute-y',label:'垂直等距'}]
 const canText=computed(()=>object.value&&(!('kind' in object.value)||!['path','port','image'].includes(object.value.kind)))
-const box=computed(()=>{if(edge.value&&!multiple.value){const route=editor.routes.value.get(edge.value.id),p=route?routePoint(route,edge.value.labelPosition??.5):{x:0,y:0};return{...p,width:0,height:0}}return bounds(editor.selectedObjects.value.map(rotatedBounds))})
+const box=computed(()=>{if(edge.value&&!multiple.value){const route=editor.routes.value.get(edge.value.id),p=route?edgeLabelPosition(edge.value,route):{x:0,y:0};return{...p,width:0,height:0}}return bounds(editor.selectedObjects.value.map(rotatedBounds))})
 async function measure(){await nextTick();const el=bar.value,paper=el?.parentElement,viewport=paper?.closest('.canvas-viewport');if(!el||!paper||!viewport)return;const p=paper.getBoundingClientRect(),v=viewport.getBoundingClientRect(),scale=p.width/editor.figure.value.canvas.width,w=el.offsetWidth,h=el.offsetHeight,b=box.value;const x=Math.max(v.left+8,Math.min(v.right-w-8,p.left+(b.x+b.width/2)*scale-w/2));const above=p.top+b.y*scale-h-42,below=p.top+(b.y+b.height)*scale+18;const y=Math.max(v.top+8,Math.min(v.bottom-h-100,above<v.top+8?below:above));position.value={left:`${x-p.left}px`,top:`${y-p.top}px`};ready.value=true}
 let observer:ResizeObserver|undefined,viewport:Element|null|undefined
 onMounted(()=>{observer=new ResizeObserver(()=>void measure());if(bar.value){observer.observe(bar.value);if(bar.value.parentElement)observer.observe(bar.value.parentElement);viewport=bar.value.closest('.canvas-viewport');if(viewport){observer.observe(viewport);viewport.addEventListener('scroll',measure)}}void measure()})

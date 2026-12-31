@@ -6,7 +6,7 @@ import { findObject,resolveStyle } from '../../core/geometry'
 import { fontStack } from '../../data/materials'
 import { nodeStructure, structureLabels } from '../../core/structures'
 import { canvasNodeTextStyle,canvasContainerTextStyle,resolvedTextStyle } from '../../core/typography'
-import { routePoint } from '../../core/routing'
+import { edgeLabelPosition } from '../../core/routing'
 const editor = useEditor(), draft = ref(''), input = useTemplateRef<HTMLTextAreaElement>('input')
 const surface=useTemplateRef<HTMLElement>('surface'),scale=ref(1)
 const canvas=computed(()=>editor.figure.value.canvas)
@@ -15,7 +15,7 @@ const edge=computed(()=>editor.figure.value.edges.find(e=>e.id===editor.textEdit
 const description = computed(() => editor.textEdit.value?.field === 'description')
 const structureIndex = computed(()=>editor.textEdit.value?.field.startsWith('structure:') ? Number(editor.textEdit.value.field.slice(10)) : null)
 const style = computed(() => {const o=object.value;return o?'kind' in o?canvasNodeTextStyle(o,description.value,resolveStyle(editor.figure.value,o.parentId)):canvasContainerTextStyle(o,resolveStyle(editor.figure.value,o.id)):resolvedTextStyle({size:12,family:editor.figure.value.style.fontFamily})})
-const rect=computed(()=>{if(object.value){const o=object.value;if('kind'in o)return o;const heading=editor.figure.value.nodes.find(n=>n.parentId===o.id&&n.titleBlock);return heading??{x:o.x+12,y:o.y+12,width:Math.max(24,o.width-24),height:style.value.size*1.5}}const route=edge.value&&editor.routes.value.get(edge.value.id),point=route?routePoint(route,edge.value?.labelPosition??.5):{x:0,y:0};return{x:point.x-90/scale.value,y:point.y-18/scale.value,width:180/scale.value,height:36/scale.value}})
+const rect=computed(()=>{if(object.value){const o=object.value;if('kind'in o)return o;const heading=editor.figure.value.nodes.find(n=>n.parentId===o.id&&n.titleBlock);return heading??{x:o.x+12,y:o.y+12,width:Math.max(24,o.width-24),height:style.value.size*1.5}}const route=edge.value&&editor.routes.value.get(edge.value.id),point=route&&edge.value?edgeLabelPosition(edge.value,route):{x:0,y:0};return{x:point.x-90/scale.value,y:point.y-18/scale.value,width:180/scale.value,height:36/scale.value}})
 let observer:ResizeObserver|undefined
 watch(editor.textEdit, async edit => {
   if (!edit) return

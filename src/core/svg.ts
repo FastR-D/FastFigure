@@ -2,6 +2,7 @@ import {exportSelection,vectorSize,type ExportOptions} from './exportOptions.ts'
 import {isVisible} from './geometry.ts'
 import {paperThemeDefaults} from './paperThemeTokens.ts'
 import {richTextElements} from './richText.ts'
+import {containsInlineMath,measureRichMathLine,renderRichMathLine} from './mathTypeset.ts'
 import {measureTextEvidence} from './textGeometry.ts'
 import {outputFrame} from './outputFrame.ts'
 import {paperNode,paperContainer,isPaperStyle} from './paperStyle.ts'
@@ -15,7 +16,7 @@ import { figurePaint, foreground,pathFill } from './paint.ts'
 import { nodeTextStyle, textAttributes,layoutWrappedText,wrappedTextAttributes } from './typography.ts'
 import { ancestors, commonContainer, resolveStyle } from './geometry.ts'
 import { rootContainer, type FigureDocument, type FigureNode, type FigureContainer } from './model.ts'
-import { routeEdge, routePoint, routeFigure, routePath, type FigureRoutes } from './routing.ts'
+import { edgeLabelPosition, routeEdge, routeFigure, routePath, type FigureRoutes } from './routing.ts'
 import { nodeStructure } from './structures.ts'
 import { structureParts, structuredNodeLayout, type StructurePart } from './structureVisual.ts'
 import { basisContainer, basisNode } from './scaling.ts'
@@ -225,12 +226,24 @@ export function nodeVisual(node: FigureNode, doc: FigureDocument): SvgElement[] 
   const size = node.textStyle?.size ?? (node.kind === 'operator' && node.label.length < 3 ? 25 : node.kind === 'icon' ? 12 : 16)
   const bodySize = node.descriptionStyle?.size ?? 11
   const bodySpace = described ? Math.min((textRatio<1?textHeight:h)/2, bodySize*1.3*2+4) : 0
-  const maxLines = Math.max(1,Math.floor((textHeight-bodySpace+size*.25)/(size*1.25))), labelLayout=layoutWrappedText(node.label,textWidth,size,maxLines,isPaperStyle(doc.style)?node.textStyle:undefined),lines=labelLayout.lines
+  const allowMath=node.textRole!=='code'
+  const maxLines = Math.max(1,Math.floor((textHeight-bodySpace+size*.25)/(size*1.25))), labelLayout=layoutWrappedText(node.label,textWidth,size,maxLines,isPaperStyle(doc.style)?node.textStyle:undefined,allowMath),lines=labelLayout.lines
   const align = style.align
   let textX = align === 'left' ? left : align === 'right' ? left + textWidth : left + textWidth/2
   const color = node.textStyle?.color ?? (node.visual?.textTone?style.color:node.visual?.fill && node.visual.fill !== 'none' ? foreground(node.visual.fill) : style.color)
-  const metrics=lines.map(line=>measureTextEvidence(line,{...style,size})),ascent=Math.max(...metrics.map(m=>m.ascent)),descent=Math.max(...metrics.map(m=>m.descent))
-  const baseline = described ? top+size : Math.max(top+size,top+(textHeight-bodySpace-lines.length*size*1.25)/2+size)
+  const metrics=lines.map(line=>allowMath&&containsInlineMath(line)?measureRichMathLine(line,{...style,size}):measureTextEvidence(line,{...style,size})),ascent=Math.max(...metrics.map(m=>m.ascent)),descent=Math.max(...metrics.map(m=>m.descent))
+  const hasMathBlock=allowMath&&lines.some(containsInlineMath)&&(lines.length>1||metrics.some(m=>m.ascent+m.descent>size*1.35))
+  const lineBaselines:number[]=[]
+  if(hasMathBlock){
+    const gap=Math.max(3,size*.2)
+    const totalH=metrics.reduce((sum,m,i)=>sum+Math.max(size*.8,m.ascent)+Math.max(size*.2,m.descent)+(i?gap:0),0)
+    let cursor=described?top:Math.max(top,top+(textHeight-bodySpace-totalH)/2)
+    for(const m of metrics){const a=Math.max(size*.8,m.ascent),d=Math.max(size*.2,m.descent);lineBaselines.push(cursor+a);cursor+=a+d+gap}
+  }else{
+    const base=described?top+size:Math.max(top+size,top+(textHeight-bodySpace-lines.length*size*1.25)/2+size)
+    for(let i=0;i<lines.length;i++)lineBaselines.push(base+i*size*1.25)
+  }
+  const baseline = lineBaselines[0] ?? top + size
   if(hasIcon&&node.kind!=='icon'||node.kind==='tensor'){
     const tensor=!hasIcon&&node.kind==='tensor',badgeSize=tensor?20:inlineIconSize,badgeGap=tensor?6:inlineIconGap
     const centered=align==='center',labelWidth=Math.min(textWidth,Math.max(...metrics.map(m=>m.width))),groupWidth=badgeSize+badgeGap+labelWidth
@@ -241,11 +254,14 @@ export function nodeVisual(node: FigureNode, doc: FigureDocument): SvgElement[] 
     else result.push(iconVisual(node.iconId!,iconX,iconY,badgeSize,detailInk)!)
   }
   result.push(el('title',{},[node.label+(described?' — '+node.description:'')]))
-  const labels:SvgElement[] = lines.map((line,i)=>text(textX,baseline+i*size*1.25,line,{...textAttributes(node.textStyle,false,doc.style.fontFamily),'font-size':size,fill:color,'text-anchor':align==='left'?'start':align==='right'?'end':'middle','data-edit-field':'label',...(i===0?wrappedTextAttributes(labelLayout,'label',textWidth,textHeight-bodySpace,size):{})}))
+  const renderLine=(line:string,anchorX:number,lineY:number,lineStyle:typeof style,attrs:SvgElement['attrs'],enableMath:boolean)=>
+    enableMath&&containsInlineMath(line)?renderRichMathLine(line,anchorX,lineY,lineStyle,attrs??{}):text(anchorX,lineY,line,attrs)
+  const labels:SvgElement[] = lines.map((line,i)=>renderLine(line,textX,lineBaselines[i]!,{...style,size,align,color},{...textAttributes(node.textStyle,false,doc.style.fontFamily),'font-size':size,fill:color,'text-anchor':align==='left'?'start':align==='right'?'end':'middle','data-edit-field':'label',...(i===0?wrappedTextAttributes(labelLayout,'label',textWidth,textHeight-bodySpace,size):{})},allowMath))
   if (described) {
-    const bodyLayout=layoutWrappedText(node.description!,bodyWidth,bodySize,Math.max(1,Math.floor(bodySpace/(bodySize*1.3)))),bodyLines=bodyLayout.lines
-    const align=node.descriptionStyle?.align??'left', bodyX=align==='right'?bodyLeft+bodyWidth:align==='center'?x+w/2:bodyLeft
-    labels.push(...bodyLines.map((line,i)=>text(bodyX,bodyBottom-bodySpace+bodySize+i*bodySize*1.3,line,{...textAttributes(node.descriptionStyle,false,doc.style.fontFamily),'font-size':bodySize,fill:node.descriptionStyle?.color??'#667085','text-anchor':align==='right'?'end':align==='center'?'middle':'start','data-edit-field':'description',...(i===0?wrappedTextAttributes(bodyLayout,'description',bodyWidth,bodySpace,bodySize,1.3):{})})))
+    const bodyLayout=layoutWrappedText(node.description!,bodyWidth,bodySize,Math.max(1,Math.floor(bodySpace/(bodySize*1.3))),undefined,allowMath),bodyLines=bodyLayout.lines
+    const bodyAlign=node.descriptionStyle?.align??'left', bodyX=bodyAlign==='right'?bodyLeft+bodyWidth:bodyAlign==='center'?x+w/2:bodyLeft
+    const bodyColor=node.descriptionStyle?.color??'#667085'
+    labels.push(...bodyLines.map((line,i)=>renderLine(line,bodyX,bodyBottom-bodySpace+bodySize+i*bodySize*1.3,{...nodeTextStyle(node,true,doc.style),size:bodySize,align:bodyAlign,color:bodyColor},{...textAttributes(node.descriptionStyle,false,doc.style.fontFamily),'font-size':bodySize,fill:bodyColor,'text-anchor':bodyAlign==='right'?'end':bodyAlign==='center'?'middle':'start','data-edit-field':'description',...(i===0?wrappedTextAttributes(bodyLayout,'description',bodyWidth,bodySpace,bodySize,1.3):{})},allowMath)))
   }
   result.push(el('g',{},labels))
   return finish(result)
@@ -325,8 +341,15 @@ export function createScene(doc: FigureDocument, showDocumentTitle = true, route
     result.push(el('path', { 'data-edge-id': edge.id,'data-edge-routing':edge.routing??'orthogonal', 'data-routing-status': route.status, d: edgeData, fill: 'none', stroke,
       ...(blocked ? { 'stroke-dasharray': '5 4' } : appearance.dash.length?{'stroke-dasharray':appearance.dash.join(' ')}:{}), 'stroke-width': appearance.strokeWidth,...(marker?{'marker-end':`url(#${marker})`}:{}),...(startMarker?{'marker-start':`url(#${startMarker})`}:{}), 'stroke-linejoin': 'round' },
     blocked ? [el('title', {}, [route.reason!])] : []))
-    if(edge.label){const p=routePoint(route,edge.labelPosition??.5),width=measureTextEvidence(edge.label,{size:12,family:doc.style.fontFamily}).width+16
-      result.push(el('g',{'data-edge-label':edge.id},[el('rect',{x:p.x-width/2,y:p.y-12,width,height:24,rx:8,fill:'#ffffff',stroke:'#dce2ea','stroke-width':.8}),text(p.x,p.y+4,edge.label,{'text-anchor':'middle','font-size':12,fill:stroke})]))}
+    if(!blocked&&route.junctions?.length){
+      const radius=Math.max(2.2,appearance.strokeWidth*1.4)
+      for(const j of route.junctions)result.push(el('circle',{cx:j.x,cy:j.y,r:radius,fill:stroke,'data-edge-junction':edge.id}))
+    }
+    if(edge.label){const p=edgeLabelPosition(edge,route),edgeHasMath=containsInlineMath(edge.label)
+      const labelMetrics=edgeHasMath?measureRichMathLine(edge.label,{size:12,family:doc.style.fontFamily}):measureTextEvidence(edge.label,{size:12,family:doc.style.fontFamily})
+      const width=labelMetrics.width+16,height=Math.max(24,Math.ceil(labelMetrics.ascent+labelMetrics.descent+10))
+      const labelContent=edgeHasMath?renderRichMathLine(edge.label,p.x,p.y+4,{size:12,family:doc.style.fontFamily,align:'center',color:stroke},{'font-size':12,fill:stroke}):text(p.x,p.y+4,edge.label,{'text-anchor':'middle','font-size':12,fill:stroke})
+      result.push(el('g',{'data-edge-label':edge.id},[el('rect',{x:p.x-width/2,y:p.y-height/2,width,height,rx:8,fill:'#ffffff',stroke:'#dce2ea','stroke-width':.8}),labelContent]))}
 
   }
   const renderedGroups=new Set<string>()

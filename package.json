@@ -22,7 +22,8 @@
     "benchmark:audit-context": "node scripts/evaluate-visual-audit-context.mjs",
     "benchmark:retrieval": "node scripts/evaluate-component-retrieval.mjs",
     "start": "./bin/fastfigure",
-    "dev:server": "go run ./cmd/fastfigure"
+    "dev:server": "go run ./cmd/fastfigure",
+    "local:admin": "FASTFIGURE_LOCAL_ADMIN=true FASTFIGURE_LISTEN=127.0.0.1:5178 FASTFIGURE_PUBLIC_URL=http://127.0.0.1:5178 ./bin/fastfigure"
   },
   "dependencies": {
     "@assistant-ui/core": "0.3.40",

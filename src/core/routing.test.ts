@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { anchor, clone, createBlank, parseDocument, type FigureDocument, type FigureEdge, type Port } from './model'
 import { contentBounds, type Rect } from './geometry'
-import { routeEdge, routeFigure, routePath, type EdgeRoute, type Point } from './routing'
+import { analyzeRouteCrowding, edgeLabelPosition, routeEdge, routeFigure, routePath, type EdgeRoute, type Point } from './routing'
+import { layoutContainer, defaultLayoutOptions } from './layout'
 import { exportSvg } from './svg'
 import { buildRecipe } from '../data/recipes'
 
@@ -154,5 +155,118 @@ describe('shared obstacle-aware orthogonal routing', () => {
     doc.edges = Array.from({ length: 120 }, (_, i) => ({ id: `e${i}`, source: `n${i % 60}`, target: `n${(i * 17 + 7) % 60}`, sourcePort: i < 60 ? 'right' : 'bottom', targetPort: i < 60 ? 'left' : 'top' }))
     parseDocument(doc)
     for (const edge of doc.edges) verify(doc, edge, routeEdge(doc, edge))
+  })
+  it('spreads sibling ports along a shared side in target order without overlapping starts', () => {
+    const doc = createBlank()
+    doc.nodes = [
+      { id: 'hub', parentId: 'stage', kind: 'module', label: 'Encoder', x: 100, y: 240, width: 120, height: 100 },
+      { id: 'top', parentId: 'stage', kind: 'module', label: 'Top', x: 460, y: 140, width: 120, height: 50 },
+      { id: 'mid', parentId: 'stage', kind: 'module', label: 'Mid', x: 460, y: 265, width: 120, height: 50 },
+      { id: 'bot', parentId: 'stage', kind: 'module', label: 'Bot', x: 460, y: 390, width: 120, height: 50 },
+    ]
+    doc.edges = [
+      { id: 'e-bot', source: 'hub', target: 'bot', sourcePort: 'right', targetPort: 'left' },
+      { id: 'e-top', source: 'hub', target: 'top', sourcePort: 'right', targetPort: 'left' },
+      { id: 'e-mid', source: 'hub', target: 'mid', sourcePort: 'right', targetPort: 'left' },
+    ]
+    parseDocument(doc)
+    const routes = routeFigure(doc)
+    const yTop = routes.get('e-top')!.points[0]!.y
+    const yMid = routes.get('e-mid')!.points[0]!.y
+    const yBot = routes.get('e-bot')!.points[0]!.y
+    expect(routes.get('e-top')!.status).toBe('clear')
+    expect(routes.get('e-mid')!.status).toBe('clear')
+    expect(routes.get('e-bot')!.status).toBe('clear')
+    expect(yTop).toBeLessThan(yMid)
+    expect(yMid).toBeLessThan(yBot)
+    expect(yMid - yTop).toBeGreaterThanOrEqual(10)
+    expect(yBot - yMid).toBeGreaterThanOrEqual(10)
+  })
+  it('separates parallel vertical trunks into distinct lanes instead of overlapping collinearly', () => {
+    const doc = createBlank()
+    doc.nodes = [
+      { id: 'a1', parentId: 'stage', kind: 'module', label: 'A1', x: 100, y: 170, width: 110, height: 50 },
+      { id: 'a2', parentId: 'stage', kind: 'module', label: 'A2', x: 100, y: 260, width: 110, height: 50 },
+      { id: 'b1', parentId: 'stage', kind: 'module', label: 'B1', x: 520, y: 340, width: 110, height: 50 },
+      { id: 'b2', parentId: 'stage', kind: 'module', label: 'B2', x: 520, y: 430, width: 110, height: 50 },
+    ]
+    doc.edges = [
+      { id: 'e1', source: 'a1', target: 'b1', sourcePort: 'right', targetPort: 'left' },
+      { id: 'e2', source: 'a2', target: 'b2', sourcePort: 'right', targetPort: 'left' },
+    ]
+    parseDocument(doc)
+    const routes = routeFigure(doc)
+    const r1 = routes.get('e1')!, r2 = routes.get('e2')!
+    expect(r1.status).toBe('clear'); expect(r2.status).toBe('clear')
+    expect(analyzeRouteCrowding(doc, routes).overlaps).toBe(0)
+  })
+  it('places edge labels away from intervening obstacles while respecting explicit labelPosition', () => {
+    const doc = createBlank()
+    doc.nodes = [
+      { id: 'src', parentId: 'stage', kind: 'module', label: 'Src', x: 100, y: 260, width: 110, height: 60 },
+      { id: 'dst', parentId: 'stage', kind: 'module', label: 'Dst', x: 640, y: 260, width: 110, height: 60 },
+      // Placed right near the horizontal midpoint above/touching the straight wire
+      { id: 'blocker', parentId: 'stage', kind: 'module', label: 'Blocker', x: 375, y: 205, width: 100, height: 70 },
+    ]
+    doc.edges = [{ id: 'w', source: 'src', target: 'dst', sourcePort: 'right', targetPort: 'left', label: 'Latent Features' }]
+    parseDocument(doc)
+    const routes = routeFigure(doc)
+    const labelPt = edgeLabelPosition(doc.edges[0]!, routes.get('w')!)
+    // Label box should not overlap blocker (x: 375..475, y: 205..275)
+    const overlapsBlocker = labelPt.x + 55 > 375 && labelPt.x - 55 < 475 && labelPt.y + 12 > 205 && labelPt.y - 12 < 275
+    expect(overlapsBlocker).toBe(false)
+    // Explicit labelPosition overrides automatic placement
+    doc.edges[0]!.labelPosition = 0.5
+    const explicitPt = edgeLabelPosition(doc.edges[0]!, routeFigure(doc).get('w')!)
+    expect(explicitPt.x).toBeCloseTo(425, 0)
+  })
+  it('widens layout gap monotonically when routing reports crowded labels', () => {
+    const doc = createBlank()
+    doc.nodes = [
+      { id: 'n1', parentId: 'stage', kind: 'module', label: 'Encoder', x: 100, y: 200, width: 120, height: 56 },
+      { id: 'n2', parentId: 'stage', kind: 'module', label: 'Decoder', x: 240, y: 200, width: 120, height: 56 },
+    ]
+    doc.edges = [{ id: 'e1', source: 'n1', target: 'n2', sourcePort: 'right', targetPort: 'left', label: 'Attn' }]
+    parseDocument(doc)
+    const res = layoutContainer(doc, 'stage', { ...defaultLayoutOptions, gap: 20 })
+    expect(res.gap).toBeGreaterThan(20)
+    expect(analyzeRouteCrowding(res.document).crowdedLabels).toBe(0)
+  })
+  it('disables port spreading for rotated or non-rectangular nodes and ignores hidden edges during visible routing', () => {
+    const rotated = createBlank()
+    rotated.nodes = [
+      { id: 'rot', parentId: 'stage', kind: 'rectangle', label: 'Rot', x: 200, y: 250, width: 100, height: 60, rotation: 90 },
+      { id: 'ell', parentId: 'stage', kind: 'ellipse', label: 'Ell', x: 200, y: 420, width: 100, height: 60 },
+      { id: 't1', parentId: 'stage', kind: 'module', label: 'T1', x: 420, y: 200, width: 100, height: 50 },
+      { id: 't2', parentId: 'stage', kind: 'module', label: 'T2', x: 420, y: 310, width: 100, height: 50 },
+      { id: 't3', parentId: 'stage', kind: 'module', label: 'T3', x: 420, y: 400, width: 100, height: 50 },
+      { id: 't4', parentId: 'stage', kind: 'module', label: 'T4', x: 420, y: 470, width: 100, height: 50 },
+    ]
+    rotated.edges = [
+      { id: 'r1', source: 'rot', target: 't1', sourcePort: 'right', targetPort: 'left' },
+      { id: 'r2', source: 'rot', target: 't2', sourcePort: 'right', targetPort: 'left' },
+      { id: 'e1', source: 'ell', target: 't3', sourcePort: 'right', targetPort: 'left' },
+      { id: 'e2', source: 'ell', target: 't4', sourcePort: 'right', targetPort: 'left' },
+    ]
+    parseDocument(rotated)
+    const rotRoutes = routeFigure(rotated)
+    expect(rotRoutes.get('r1')!.points[0]).toEqual(rotRoutes.get('r2')!.points[0])
+    expect(rotRoutes.get('e1')!.points[0]).toEqual(rotRoutes.get('e2')!.points[0])
+
+    const hidden = createBlank()
+    hidden.nodes = [
+      { id: 'a', parentId: 'stage', kind: 'module', label: 'A', x: 80, y: 240, width: 100, height: 60 },
+      { id: 'b', parentId: 'stage', kind: 'module', label: 'B', x: 520, y: 240, width: 100, height: 60 },
+      { id: 'c', parentId: 'stage', kind: 'module', label: 'C', x: 240, y: 240, width: 80, height: 60, visible: false },
+      { id: 'd', parentId: 'stage', kind: 'module', label: 'D', x: 380, y: 240, width: 80, height: 60, visible: false },
+    ]
+    hidden.edges = [
+      { id: 'vis', source: 'a', target: 'b', sourcePort: 'right', targetPort: 'left' },
+      { id: 'hid', source: 'c', target: 'd', sourcePort: 'right', targetPort: 'left' },
+    ]
+    parseDocument(hidden)
+    const visRoutes = routeFigure(hidden)
+    expect(visRoutes.get('vis')!.points).toHaveLength(2)
+    expect(analyzeRouteCrowding(hidden, visRoutes).overlaps).toBe(0)
   })
 })

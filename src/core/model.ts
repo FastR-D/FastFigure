@@ -28,6 +28,10 @@ import {compositionRecordSchema} from './compositionPlanContract.ts'
 import {styleUseSchema} from './styleAssetContract.ts'
 import {generatedImageTraceSchema} from './generatedImageTrace.ts'
 import {imageDraftOriginSchema} from './imageDraftContract.ts'
+import {paperProvenanceSchema} from './paperEvidence.ts'
+
+export const detailLevelSchema = z.enum(['L1', 'L2', 'L3'])
+export type DetailLevel = z.infer<typeof detailLevelSchema>
 
 export {styleIds} from './styleIds.ts'
 export type StyleId = typeof styleIds[number]
@@ -104,6 +108,8 @@ export const nodeSchema = z.object({
   textLayout:z.object({x:fraction,y:fraction,matrix:linearSchema,baseline:z.enum(['auto','alphabetic','middle','central','hanging','text-before-edge','text-after-edge','ideographic']).optional()}).optional(),
   titleBlock:z.boolean().optional(),textRole:z.enum(textRoles).optional(), textStyle: textStyleSchema.optional(), descriptionStyle: textStyleSchema.optional(), structure: structureSchema.optional(), visual: visualSchema.optional(), iconId: z.string().refine(id => id === 'none' || iconById.has(id), '未知图标').optional(),
   evidence: componentSourceSchema.optional(),
+  detailLevel: detailLevelSchema.optional(),
+  paperProvenance: paperProvenanceSchema.optional(),
 })
 export type FigureNode = z.infer<typeof nodeSchema>
 const port = z.enum(['left', 'right', 'top', 'bottom'])
@@ -113,7 +119,7 @@ export type AutomaticEdgeRouting=z.infer<typeof automaticEdgeRoutingSchema>
 export const edgeRoutingSchema=z.enum([...automaticEdgeRoutingSchema.options,'manual'])
 const manualRouteSchema=z.object({containerId:id,direction:z.enum(['horizontal','vertical']),points:z.array(z.object({x:z.number().finite().min(-20000).max(20000),y:z.number().finite().min(-20000).max(20000)}).strict()).min(1).max(32)}).strict()
 export type EdgeRouting=z.infer<typeof edgeRoutingSchema>
-export const edgeSchema = z.object({ label:z.string().max(120).optional(),labelPosition:z.number().min(.1).max(.9).optional(), metricScale:metricScaleSchema.optional(),id, source: id, target: id, sourcePort: port, targetPort: port,routing:edgeRoutingSchema.optional(),manualRoute:manualRouteSchema.optional(),appearance:edgeAppearanceSchema.optional() })
+export const edgeSchema = z.object({ label:z.string().max(120).optional(),labelPosition:z.number().min(.1).max(.9).optional(), metricScale:metricScaleSchema.optional(),id, source: id, target: id, sourcePort: port, targetPort: port,routing:edgeRoutingSchema.optional(),manualRoute:manualRouteSchema.optional(),appearance:edgeAppearanceSchema.optional(),detailLevel:detailLevelSchema.optional(),paperProvenance:paperProvenanceSchema.optional() })
 export type FigureEdge = z.infer<typeof edgeSchema>
 export const containerRoles = ['group', 'stage', 'boundary', 'lane', 'panel', 'component'] as const
 export const containerSchema = z.object({ rotation:z.number().min(-360).max(360).optional(),locked:z.boolean().optional(),visible:z.boolean().optional(),sharedColorbar:sharedColorbarRecordSchema.optional(),sharedLegend:sharedLegendRecordSchema.optional(),metricScale:metricScaleSchema.optional(),
@@ -129,6 +135,8 @@ export const containerSchema = z.object({ rotation:z.number().min(-360).max(360)
   titleDetached:z.boolean().optional(),textStyle: textStyleSchema.optional(),
   component: componentOriginSchema.optional(),
   evidence: componentSourceSchema.optional(),
+  detailLevel: detailLevelSchema.optional(),
+  paperProvenance: paperProvenanceSchema.optional(),
 })
 export type FigureContainer = z.infer<typeof containerSchema>
 export const figureDocumentSchema = z.object({

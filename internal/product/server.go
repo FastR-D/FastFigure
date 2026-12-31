@@ -42,6 +42,7 @@ type App struct {
 	bridge                                              *harnessBridge
 	hub                                                 *CollabHub
 	hubOnce                                             sync.Once
+	local                                               *localStore
 }
 type User struct {
 	ID      string `json:"id"`
@@ -85,6 +86,17 @@ func New(ctx context.Context) (*App, error) {
 	public, err := url.Parse(a.Public)
 	if err != nil || public.Host == "" || public.RawQuery != "" || public.Fragment != "" || public.Path != "" || !secureURL(public) {
 		return nil, errors.New("invalid public origin")
+	}
+	if strings.EqualFold(os.Getenv("FASTFIGURE_LOCAL_ADMIN"), "true") {
+		if !isLoopbackHost(public.Host) || !isLoopbackHost(a.Listen) {
+			return nil, errors.New("FASTFIGURE_LOCAL_ADMIN requires loopback listen and public URL")
+		}
+		store, err := newLocalStore(env("FASTFIGURE_DATA_DIR", ".fastfigure-data"), os.Getenv("FASTFIGURE_LOCAL_SEED_FIGURE"))
+		if err != nil {
+			return nil, err
+		}
+		a.local = store
+		return a, nil
 	}
 	dsn, err := required("FASTFIGURE_DATABASE_URL")
 	if err != nil {
@@ -263,6 +275,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("X-Frame-Options", "DENY")
+	if a.local != nil {
+		a.serveLocalAdmin(w, r)
+		return
+	}
 	path := r.URL.Path
 	if path == "/api/health" && r.Method == "GET" {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -514,6 +530,10 @@ func (a *App) static(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, path)
 }
 func (a *App) admin(w http.ResponseWriter, r *http.Request, u User) {
+	if a.local != nil {
+		a.serveLocalAdmin(w, r)
+		return
+	}
 	path := r.URL.Path
 	if path == "/api/admin/users" && r.Method == "GET" {
 		rows, err := a.DB.QueryContext(r.Context(), "SELECT id,name,email,role,enabled,subject FROM product_users ORDER BY created_at DESC LIMIT 500")

@@ -1,6 +1,7 @@
 import { assertAssistantEdit } from './assistantScope'
 import { clone, parseDocument, type FigureDocument, type Port } from './model'
 import { ancestors, childrenOf, layoutContentBounds, findObject, translateSubtree, type FigureObject } from './geometry'
+import { analyzeRouteCrowding } from './routing'
 
 export interface LayoutOptions { mode: 'flow' | 'grid'; direction: 'right' | 'down'; gap: number; columns: number; adjustPorts: boolean; recursive: boolean; fitContainers: boolean }
 export interface LayoutLevel { id: string; title: string; width: number; height: number; count: number; groupCount: number; gap: number }
@@ -178,8 +179,45 @@ export function layoutContainer(input: FigureDocument, containerId: string, opti
       const target = levels.at(-1)!
       const document = parseDocument(doc)
       assertAssistantEdit(input, document)
-      return { document, width: target.width, height: target.height, count: levels.reduce((n, level) => n + level.count, 0),
+      let bestResult: LayoutResult = { document, width: target.width, height: target.height, count: levels.reduce((n, level) => n + level.count, 0),
         gap: Math.min(...levels.map(l => l.gap)), maxGap: Math.max(...levels.map(l => l.gap)), levels, resized }
+      // Router-to-layout feedback: when edges are blocked, overlapping, or labels crowd nodes,
+      // try widening the gap monotonically while staying inside container bounds.
+      if (doc.edges.length > 0 && gap === options.gap) {
+        let bestCrowding = analyzeRouteCrowding(bestResult.document)
+        if (bestCrowding.score > 0) {
+          const candidateGaps = [...new Set([
+            ...(bestCrowding.suggestedGap ? [Math.min(80, Math.max(gap + 8, bestCrowding.suggestedGap))] : []),
+            Math.min(80, gap + 12),
+            Math.min(80, gap + 24),
+            Math.min(80, gap + 36),
+          ])].filter(g => g > gap).sort((a, b) => a - b)
+          for (const widerGap of candidateGaps) {
+            if (widerGap <= bestResult.gap) continue
+            const trial = clone(input), trialLevels: LayoutLevel[] = []
+            try {
+              for (const id of order) trialLevels.push(layoutLevel(trial, id, { ...options, gap: widerGap }, options.fitContainers && id !== containerId))
+              const trialDoc = parseDocument(trial)
+              assertAssistantEdit(input, trialDoc)
+              const trialCrowding = analyzeRouteCrowding(trialDoc)
+              if (trialCrowding.blocked <= bestCrowding.blocked && trialCrowding.score < bestCrowding.score) {
+                const trialResized = trialDoc.containers.flatMap(c => {
+                  const previous = input.containers.find(old => old.id === c.id)!
+                  return previous.width === c.width && previous.height === c.height ? [] : [{ id: c.id, title: c.title, before: { width: previous.width, height: previous.height }, after: { width: c.width, height: c.height } }]
+                })
+                const trialTarget = trialLevels.at(-1)!
+                bestResult = { document: trialDoc, width: trialTarget.width, height: trialTarget.height, count: trialLevels.reduce((n, level) => n + level.count, 0),
+                  gap: Math.min(...trialLevels.map(l => l.gap)), maxGap: Math.max(...trialLevels.map(l => l.gap)), levels: trialLevels, resized: trialResized }
+                bestCrowding = trialCrowding
+                if (bestCrowding.score === 0) break
+              }
+            } catch {
+              break
+            }
+          }
+        }
+      }
+      return bestResult
     } catch (error) {
       // An outer fit may require compacting several inner levels; retry the whole subtree at a smaller gap.
       if (!(error instanceof LayoutSpaceError) || !options.fitContainers || gap === 16) throw error
