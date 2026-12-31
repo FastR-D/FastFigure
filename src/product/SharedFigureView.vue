@@ -5,12 +5,12 @@ import ActionLink from '../components/ui/ActionLink.vue'
 import IconButton from '../components/ui/IconButton.vue'
 import {productAPI,mutation,type Share,type CommentThread,type ProductProject} from './api'
 import {editableFigure} from '../core/editableFigure'
-import {exportSvg} from '../core/svg'
+import {exportPublicationSvg} from '../core/svg'
 const props=defineProps<{token:string}>()
 const data=ref<{share:Share;project:ProductProject;comments:CommentThread[]}|null>(null),error=ref(''),source=ref(''),zoom=ref(100),guest=ref(''),body=ref(''),reply=ref(''),busy=ref(false)
 const replyOptions=computed(()=>[{value:'',label:'新建反馈'},...(data.value?.comments.map(t=>({value:t.id,label:t.messages[0]?.body.slice(0,40)||'讨论'}))??[])])
 const endpoint=`/api/shared/${encodeURIComponent(props.token)}`
-async function load(){try{const next=await productAPI<NonNullable<typeof data.value>>(endpoint);const svg=next.project.payload.figure?exportSvg(editableFigure(next.project.payload.figure)):'';if(source.value)URL.revokeObjectURL(source.value);source.value=svg?URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'})):'';data.value=next;error.value=''}catch(e){error.value=(e as Error).message}}
+async function load(){try{const next=await productAPI<NonNullable<typeof data.value>>(endpoint);const svg=next.project.payload.figure?exportPublicationSvg(editableFigure(next.project.payload.figure)):'';if(source.value)URL.revokeObjectURL(source.value);source.value=svg?URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'})):'';data.value=next;error.value=''}catch(e){error.value=(e as Error).message}}
 async function send(){busy.value=true;try{await productAPI(endpoint+'/comments',mutation('POST',{guestName:guest.value,body:body.value,threadId:reply.value}));body.value='';await load()}catch(e){error.value=(e as Error).message}finally{busy.value=false}}
 let drag:{x:number;y:number;left:number;top:number;target:HTMLElement}|undefined
 function pan(e:PointerEvent){if(e.button!==0)return;const target=e.currentTarget as HTMLElement;target.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,left:target.scrollLeft,top:target.scrollTop,target}}

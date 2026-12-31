@@ -34,6 +34,12 @@ describe('Reference guides and evidence provenance', () => {
     expect(resizeReference(portrait, 4000)).toEqual({ x: 100, y: 150, width: 1000, height: 2000 })
     expect(resizeReference(image(), 500).height).toBe(250)
   })
+  it('fits bounded guides relative to the whole target even on large canvases', () => {
+    const placement = fitReference(image(), { x: 0, y: 0, width: 4096, height: 3072 })
+    expect(placement).toEqual({ x: 1048, y: 1036, width: 2000, height: 1000 })
+    const inset = fitReference(image(), { x: 3100, y: 2200, width: 800, height: 800 })
+    expect(referenceImageSchema.parse({ ...image(), placement: inset }).placement).toEqual({ x: 3100, y: 2400, width: 800, height: 400 })
+  })
   it('normalizes reverse/outside drags and rejects invalid or remote image payloads, stretched placement and oversized regions', () => {
     expect(normalizedRegion({ x: 1.4, y: 0.8 }, { x: -0.2, y: 0.1 })).toEqual({ x: 0, y: 0.1, width: 1, height: 0.7000000000000001 })
     for (const dataUrl of ['https://example.org/picture.png', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/png;base64,not base64', `data:image/png;base64,${'A'.repeat(600_000)}`])

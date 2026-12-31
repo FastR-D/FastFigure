@@ -6,7 +6,7 @@ import {resolveStyle} from '../../core/geometry'
 import type {SvgElement} from '../../core/svg'
 
 interface Actions {
-  down:(id:string,event:PointerEvent)=>void
+  down:(id:string,event:PointerEvent,underlay?:string)=>void
   select:(id:string,additive:boolean)=>void
   edit:(id:string,field:string)=>void
 }
@@ -42,21 +42,21 @@ function smallMarker(node:FigureNode){const paint=node.visual;if((paint?.fill===
 export function figureHitLayers(scene:SvgElement[],figure:FigureDocument,actions:Actions,options:Options):VNode[]{
   const nodes=new Map(figure.nodes.map(node=>[node.id,node]))
   function pathUnderPointer(event:PointerEvent){
-    if(!event.altKey||!event.ctrlKey||options.connectMode)return
+    if(!event.altKey||options.connectMode)return
     const target=event.currentTarget as SVGElement,svg=target.ownerSVGElement
     if(!svg)return
     for(const element of svg.ownerDocument.elementsFromPoint(event.clientX,event.clientY)){
       const hit=element.closest('[data-stroke-hit],[data-edge-handle]')
       if(!hit||!svg.contains(hit))continue
       const edge=hit.getAttribute('data-edge-handle'),id=edge??hit.getAttribute('data-stroke-hit')
-      if(id)return{id,edge:!!edge}
+      if(id)return id
     }
   }
   function down(id:string,event:PointerEvent){
     event.stopPropagation()
     const forced=pathUnderPointer(event)
-    if(forced?.edge)actions.select(forced.id,event.shiftKey)
-    else actions.down(forced?.id??id,event)
+    if(forced&&event.ctrlKey)actions.select(forced,event.shiftKey)
+    else actions.down(id,event,forced)
   }
   function object(item:SvgElement,node:FigureNode,wide:boolean){
     return h('g',{...item.attrs,tabindex:0,role:'button','aria-label':`选择 ${node.label||node.name||nodeKindLabels[node.kind]}`,...(node.path?{'data-path-hit':node.id}:{}),...(wide?{'data-stroke-hit':node.id}:{}),style:options.selectionOnly?'cursor:pointer':'cursor:move',

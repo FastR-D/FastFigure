@@ -16,3 +16,11 @@ export function exportSelection(doc:FigureDocument,options:ExportOptions={}):{fr
   const box=bounds(points)
   return{ids,frame:{x:box.x-16,y:box.y-16,width:Math.max(1,box.width)+32,height:Math.max(1,box.height)+32}}
 }
+
+/** Selections have their own crop, only a full figure has an author-defined physical width. */
+export function vectorSize(doc:FigureDocument, frame:Rect, selection=false) {
+  const mm=selection?undefined:doc.publication?.widthMm
+  return mm
+    ? {width:`${mm}mm`,height:`${Number((mm*frame.height/frame.width).toFixed(6))}mm`}
+    : {width:frame.width,height:frame.height}
+}

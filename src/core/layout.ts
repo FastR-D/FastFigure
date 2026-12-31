@@ -1,8 +1,9 @@
+import { assertAssistantEdit } from './assistantScope'
 import { clone, parseDocument, type FigureDocument, type Port } from './model'
 import { ancestors, childrenOf, layoutContentBounds, findObject, translateSubtree, type FigureObject } from './geometry'
 
 export interface LayoutOptions { mode: 'flow' | 'grid'; direction: 'right' | 'down'; gap: number; columns: number; adjustPorts: boolean; recursive: boolean; fitContainers: boolean }
-export interface LayoutLevel { id: string; title: string; width: number; height: number; count: number; gap: number }
+export interface LayoutLevel { id: string; title: string; width: number; height: number; count: number; groupCount: number; gap: number }
 export interface ContainerResize { id: string; title: string; before: { width: number; height: number }; after: { width: number; height: number } }
 export interface LayoutResult { document: FigureDocument; width: number; height: number; count: number; gap: number; maxGap: number; levels: LayoutLevel[]; resized: ContainerResize[] }
 export const defaultLayoutOptions: LayoutOptions = { mode: 'flow', direction: 'right', gap: 32, columns: 2, adjustPorts: true, recursive: false, fitContainers: false }
@@ -59,7 +60,7 @@ function layoutLevel(doc: FigureDocument, containerId: string, options: LayoutOp
   const parent = doc.containers.find(c => c.id === containerId)!
   const headings=doc.nodes.filter(n=>n.parentId===containerId&&n.titleBlock)
   const objects = childrenOf(doc, containerId).filter(o=>!('interfaceFor' in o&&o.interfaceFor)&&!('titleBlock' in o&&o.titleBlock))
-  if(!objects.length)return{id:containerId,title:parent.title,width:0,height:0,count:0,gap:options.gap}
+  if(!objects.length)return{id:containerId,title:parent.title,width:0,height:0,count:0,groupCount:0,gap:options.gap}
   const layoutArea=()=>layoutContentBounds(doc,parent)
   let area = layoutArea()
   const horizontal = options.direction === 'right'
@@ -148,7 +149,7 @@ function layoutLevel(doc: FigureDocument, containerId: string, options: LayoutOp
     const a = owner(edge.source), b = owner(edge.target)
     if (a && b && a !== b){const sides=ports(findObject(doc,edge.source)!,findObject(doc,edge.target)!,options.mode==='grid'?true:horizontal);if(!doc.nodes.find(n=>n.id===edge.source)?.socket)edge.sourcePort=sides[0];if(!doc.nodes.find(n=>n.id===edge.target)?.socket)edge.targetPort=sides[1]}
   }
-  return { id: parent.id, title: parent.title, count: objects.length, width, height, gap }
+  return { id: parent.id, title: parent.title, count: objects.length, groupCount: groups.length, width, height, gap }
 }
 
 export function layoutContainer(input: FigureDocument, containerId: string, options: LayoutOptions): LayoutResult {
@@ -175,7 +176,9 @@ export function layoutContainer(input: FigureDocument, containerId: string, opti
         return previous.width === c.width && previous.height === c.height ? [] : [{ id: c.id, title: c.title, before: { width: previous.width, height: previous.height }, after: { width: c.width, height: c.height } }]
       })
       const target = levels.at(-1)!
-      return { document: parseDocument(doc), width: target.width, height: target.height, count: levels.reduce((n, level) => n + level.count, 0),
+      const document = parseDocument(doc)
+      assertAssistantEdit(input, document)
+      return { document, width: target.width, height: target.height, count: levels.reduce((n, level) => n + level.count, 0),
         gap: Math.min(...levels.map(l => l.gap)), maxGap: Math.max(...levels.map(l => l.gap)), levels, resized }
     } catch (error) {
       // An outer fit may require compacting several inner levels; retry the whole subtree at a smaller gap.

@@ -7,11 +7,19 @@ import FigureRenderer from '../figure/FigureRenderer'
 import { useEditor } from '../../composables/useEditor'
 import { defaultLayoutOptions, layoutContainer, type LayoutOptions } from '../../core/layout'
 import { ancestors } from '../../core/geometry'
+import { layoutAlternatives } from '../../core/layoutAlternatives'
 import { routeFigure } from '../../core/routing'
 
+const comparing=ref(false)
 const editor = useEditor(), containerId = ref('stage'), options = ref<LayoutOptions>({ ...defaultLayoutOptions })
-watch(editor.layoutDialogOpen, open => { if (open) { containerId.value = editor.currentContainer.value.id; options.value = { ...defaultLayoutOptions } } })
+watch(editor.layoutDialogOpen, open => { if (open) { comparing.value=false;containerId.value = editor.currentContainer.value.id; options.value = { ...defaultLayoutOptions } } })
 const containers = computed(() => editor.figure.value.containers.map(c => ({ value: c.id, label: `${'· '.repeat(ancestors(editor.figure.value, c.id).length)}${c.title}` })))
+const comparison=computed(()=>{
+  if(!comparing.value||!editor.layoutDialogOpen.value)return {items:[],error:''}
+  try{return {items:layoutAlternatives(editor.figure.value,containerId.value,options.value),error:''}}
+  catch(e){return {items:[],error:e instanceof Error?e.message:'无法比较布局'}}
+})
+function choose(option:LayoutOptions){options.value={...option};comparing.value=false}
 const preview = computed(() => {
   try { return { result: layoutContainer(editor.figure.value, containerId.value, options.value), error: '' } }
   catch (e) { return { result: null, error: e instanceof Error ? e.message : '无法生成布局' } }
@@ -33,10 +41,26 @@ const summary = computed(() => {
 </script>
 
 <template>
-  <Modal :open="editor.layoutDialogOpen.value" label="自动布局" size="lg" class="layout-dialog" @close="editor.layoutDialogOpen.value = false">
+  <Modal :open="editor.layoutDialogOpen.value" label="自动布局" :size="comparing?'xl':'lg'" class="layout-dialog" :class="{'layout-compare':comparing}" @close="editor.layoutDialogOpen.value = false">
     <Header><Box><Heading>自动布局</Heading><Text class="muted-caption">按连接排列对象，可递归整理嵌套子图。</Text></Box><IconButton icon="close" label="关闭自动布局" @click="editor.layoutDialogOpen.value = false" /></Header>
     <ModalBody>
-      <Box class="layout-dialog-grid">
+      <Box class="layout-compare-bar">
+        <Button size="sm" :aria-pressed="comparing" @click="comparing=!comparing">{{ comparing?'返回单版预览':'对比两版构图' }}</Button>
+        <Text class="muted-caption">从同一组可编辑对象生成预览，保留原有连接关系。选择后可继续调节。</Text>
+      </Box>
+      <template v-if="comparing">
+        <Box class="layout-alternatives">
+          <Box v-for="item in comparison.items" :key="item.title" class="layout-preview">
+            <Heading>{{ item.title }}</Heading>
+            <FigureRenderer :figure="item.result.document" :routes="item.routes" :viewport="viewport" :show-document-title="false" />
+            <Text>{{ item.detail }} · {{ item.result.count }} 个对象 · {{ item.blocked }} 条受阻连线</Text>
+            <Button size="sm" @click="choose(item.options)">选择{{ item.title }}</Button>
+          </Box>
+        </Box>
+        <Text v-if="comparison.error" class="error-text" role="alert">{{ comparison.error }}</Text>
+        <Text v-else-if="comparison.items.length===1" class="muted-caption">当前尺寸与结构下只有一种可用排列。可返回调整范围和间距。</Text>
+      </template>
+      <Box v-else class="layout-dialog-grid">
         <Box class="layout-preview"><FigureRenderer :figure="preview.result?.document ?? editor.figure.value" :routes="previewRoutes" :viewport="viewport" :show-document-title="false" /><Text>{{ summary }}</Text></Box>
         <Box class="component-settings">
           <Field><Text>目标容器</Text><Select :value="containerId" :options="containers" aria-label="布局目标容器" @change="containerId = $event" /></Field>
@@ -50,10 +74,10 @@ const summary = computed(() => {
           <Text class="muted-caption">递归模式先整理内部，再排列外层。目标容器范围固定；可按内容缩放其非空子容器，保留节点尺寸、层级、标签与来源。间距最小 16，放不下时整轮不应用。</Text>
         </Box>
       </Box>
-      <Disclosure v-if="preview.result?.resized.length" class="layout-resize-report"><DisclosureTrigger size="xs">子容器尺寸变化 · {{ preview.result.resized.length }} 项</DisclosureTrigger><Box v-for="item in preview.result.resized" :key="item.id"><Text>{{ item.title }}</Text><Text>{{ item.before.width }} × {{ item.before.height }} → {{ item.after.width }} × {{ item.after.height }}</Text></Box></Disclosure>
-      <Text v-if="preview.error" class="error-text" role="alert">{{ preview.error }}</Text>
-      <Text v-else-if="blocked" class="placement-message" role="status">预览中有 {{ blocked }} 条连线仍受阻，可调整方向、间距，或应用后手动修改端口。</Text>
+      <Disclosure v-if="!comparing&&preview.result?.resized.length" class="layout-resize-report"><DisclosureTrigger size="xs">子容器尺寸变化 · {{ preview.result.resized.length }} 项</DisclosureTrigger><Box v-for="item in preview.result.resized" :key="item.id"><Text>{{ item.title }}</Text><Text>{{ item.before.width }} × {{ item.before.height }} → {{ item.after.width }} × {{ item.after.height }}</Text></Box></Disclosure>
+      <Text v-if="!comparing&&preview.error" class="error-text" role="alert">{{ preview.error }}</Text>
+      <Text v-else-if="!comparing&&blocked" class="placement-message" role="status">预览中有 {{ blocked }} 条连线仍受阻，可调整方向、间距，或应用后手动修改端口。</Text>
     </ModalBody>
-    <Footer><Text class="muted-caption">应用后可单步撤销</Text><Button @click="editor.layoutDialogOpen.value = false">取消</Button><Button variant="primary" :disabled="!preview.result" @click="apply"><Icon name="check" />应用布局</Button></Footer>
+    <Footer><Text class="muted-caption">应用后可单步撤销</Text><Button @click="editor.layoutDialogOpen.value = false">取消</Button><Button variant="primary" :disabled="comparing||!preview.result" @click="apply"><Icon name="check" />应用布局</Button></Footer>
   </Modal>
 </template>

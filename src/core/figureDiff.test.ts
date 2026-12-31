@@ -30,6 +30,13 @@ describe('Figure change review', () => {
     expect(diff.changes.find(c => c.id === 'document')?.fields.map(f => f.name)).toEqual(['工程名称', '主题'])
     expect(after).toEqual(snapshot)
   })
+  it('reports layer state, rotation and link text without hiding a label-only edit',()=>{
+    const before=createExample(),after=clone(before)
+    Object.assign(after.nodes[0]!,{rotation:10,visible:false,locked:true})
+    Object.assign(after.edges[0]!,{label:'Frozen weights',labelPosition:.7})
+    const diff=diffFigures(before,after)
+    expect(diff.changes.map(c=>c.fields.map(f=>f.name))).toEqual([['旋转','可见性','锁定'],['连线标签','标签位置']])
+  })
   it('exposes reference metadata and image replacement without serializing image bytes', () => {
     const before = createExample(), reference: ReferenceImage = { id: 'ref-1', title: 'Sketch', citation: 'Fig. A', fileName: 'sketch.png', sha256: 'a'.repeat(64), pixelWidth: 100, pixelHeight: 100,
       dataUrl: 'data:image/png;base64,SEVMTE8=', placement: { x: 0, y: 0, width: 100, height: 100 } }

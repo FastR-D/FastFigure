@@ -5,10 +5,10 @@ import {measureTextEvidence} from './textGeometry.ts'
 import {isPaperStyle} from './paperStyle.ts'
 
 /** The canvas stores headings as ordinary text objects, independent of frames. */
-export function editableFigure(input:unknown):FigureDocument{
+export function editableFigure(input:unknown,preserveTitles?:ReadonlySet<string>):FigureDocument{
   const doc=parseDocument(input),ids=new Set([...doc.nodes,...doc.containers].map(o=>o.id))
   for(const c of doc.containers){
-    if(c.titleDetached||c.role==='component')continue
+    if(c.titleDetached||c.role==='component'||preserveTitles?.has(c.id))continue
     c.titleDetached=true
     if(doc.nodes.some(n=>n.parentId===c.id&&n.titleBlock))continue
     const theme=resolveStyle(doc,c.id)

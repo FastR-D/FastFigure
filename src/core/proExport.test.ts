@@ -1,12 +1,49 @@
 import {afterEach,describe,expect,it,vi} from 'vitest'
 import {createBlank,clone} from './model'
-import {exportSvg} from './svg'
+import {exportSvg,exportPublicationSvg} from './svg'
 import {exportSelection} from './exportOptions'
 import {pngSize,exportPng,copySvg,copyPng,printVectorPdf} from './export'
 import {rasterizeFigure} from './figureRaster'
+// Vitest stubs CSS modules. Use the same local font declarations as the print window.
+vi.mock('../styles/fonts.css?raw',async()=>({
+  default:(await import('node:fs')).readFileSync(new URL('../styles/fonts.css',import.meta.url),'utf8'),
+}))
 function fixture(){const doc=createBlank();doc.containers[0]!.visual={fill:'none',stroke:'none'};doc.containers[0]!.titleDetached=true;doc.nodes=[{id:'a',parentId:'stage',kind:'rectangle' as const,label:'Selected',x:100,y:200,width:100,height:60},{id:'b',parentId:'stage',kind:'rectangle' as const,label:'Other',x:400,y:200,width:100,height:60}];doc.edges=[{id:'e',source:'a',target:'b',sourcePort:'right',targetPort:'left'}];return doc}
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals()})
 describe('professional export',()=>{
+  it('omits unpainted imported text but keeps visible outlines in the publication copy',()=>{
+    const doc=fixture()
+    for(const [id,label,visual] of [
+      ['clear-fill','Private note',{fillOpacity:0}],
+      ['clear-outline','Hidden outline',{fill:'none',stroke:'#000000',strokeOpacity:0}],
+      ['outline','Visible outline',{fillOpacity:0,stroke:'#000000'}],
+    ] as const){
+      doc.nodes.push({...doc.nodes[0]!,id,kind:'text',label,visual,textLayout:{x:0,y:.5,matrix:[1,0,0,1]}})
+    }
+    const publicSvg=exportPublicationSvg(doc)
+    expect(publicSvg).not.toMatch(/Private note|Hidden outline/)
+    expect(publicSvg).toContain('Visible outline')
+    expect(exportSvg(doc)).toContain('Private note')
+  })
+  it('keeps printable geometry in the submission copy, without editor fields or private layers',()=>{
+    const doc=fixture()
+    doc.publication={version:1,widthMm:90,minFontPt:8,minStrokePt:.25,showTitle:false}
+    doc.title='Private filename'
+    doc.nodes.push({...doc.nodes[1]!,id:'hidden',label:'Internal note',visible:false})
+    doc.nodes.push({...doc.nodes[1]!,id:'transparent',label:'Invisible caption',visual:{opacity:0}})
+    doc.edges[0]!.id='private-edge'
+    doc.edges[0]!.appearance={stroke:'#ff3344'}
+    const before=clone(doc),svg=exportPublicationSvg(doc)
+    expect(svg).toContain('width="90mm" height="55.8mm"')
+    expect(svg).toContain('Selected')
+    expect(svg).not.toMatch(/metadata|data-|<title|Private filename|Internal note|Invisible caption|private-edge/)
+    const marker=/marker-end="url\(#([^)]+)\)"/.exec(svg)
+    expect(marker).toBeTruthy()
+    expect(svg).toContain('id="'+marker![1]+'"')
+    expect(exportPublicationSvg(doc,{selectedIds:['a'],transparent:true})).not.toMatch(/mm"|Other|metadata/)
+    expect(exportSvg(doc)).toContain('Internal note')
+    expect(doc).toEqual(before)
+  })
   it('crops selected objects with 16px padding, omits unselected paint and includes internal edges',()=>{
     const doc=fixture(),before=clone(doc),options={selectedIds:['a']},svg=exportSvg(doc,options)
     expect(exportSelection(doc,options).frame).toEqual({x:84,y:184,width:132,height:92});expect(svg).toContain('viewBox="84 184 132 92"');expect(svg).toContain('data-object-id="a"');expect(svg).not.toContain('data-object-id="b"');expect(svg).not.toContain('data-container-id="stage"');expect(svg).not.toContain('data-edge-id="e"');expect(exportSvg(doc,{selectedIds:['a','b']})).toContain('data-edge-id="e"');expect(doc).toEqual(before)
@@ -43,6 +80,12 @@ describe('professional export',()=>{
     const write=vi.fn(),print=vi.fn(),popup={document:{open:vi.fn(),write,close:vi.fn(),fonts:{ready:Promise.resolve()},images:[]},focus:vi.fn(),print}
     vi.stubGlobal('window',{open:()=>popup});await printVectorPdf(fixture(),{selectedIds:['a']});expect(write.mock.calls[0]![0]).toContain('@page{size:132px 92px;margin:0}');expect(write.mock.calls[0]![0]).toContain('<svg');expect(print).toHaveBeenCalledOnce()
     print.mockImplementationOnce(()=>{throw new Error('Print failed')});await expect(printVectorPdf(fixture())).rejects.toThrow('Print failed')
+    const sized=fixture()
+    sized.publication={version:1,widthMm:90,minFontPt:8,minStrokePt:.25,showTitle:false}
+    await printVectorPdf(sized)
+    expect(write.mock.calls.at(-1)![0]).toMatch(/@font-face\s*\{[^}]*MiSans/)
+    expect(write.mock.calls.at(-1)![0]).toContain('@page{size:90mm 55.8mm;margin:0}')
+    expect(write.mock.calls.at(-1)![0]).not.toContain('<metadata')
     vi.stubGlobal('window',{open:()=>null});expect(()=>printVectorPdf(fixture())).toThrow('打印窗口')
   })
 })

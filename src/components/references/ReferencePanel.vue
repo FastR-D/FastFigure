@@ -4,8 +4,10 @@ import { Box, Button, Disclosure, DisclosureTrigger, Field, Heading, Select, Tex
 import { ErrorMessage, Icon } from '../ui'
 import { useEditor } from '../../composables/useEditor'
 import { findObject } from '../../core/geometry'
+import { maxCanvasSize } from '../../core/canvasContract'
 import { readReferenceImage,readImageDraftBundle, resizeReference, wholeImage } from '../../core/references'
 import type { EvidenceRegion } from '../../core/model'
+import ReferenceClips from './ReferenceClips.vue'
 import ReferencePreview from './ReferencePreview'
 import OriginalImageCache from './OriginalImageCache.vue'
 import ImageDraftPanel from './ImageDraftPanel.vue'
@@ -13,7 +15,7 @@ import ImageDraftOriginView from './ImageDraftOriginView.vue'
 
 const editor = useEditor(), image = editor.activeReference
 const busy = ref(false), error = ref(''), region = editor.evidenceRegion
-const mode=ref<'import'|'draft'>('import')
+const mode=ref<'import'|'draft'|'clips'>('import'),capture=ref(false)
 watch(editor.imageDraftPlan,plan=>{if(plan)mode.value='draft'},{immediate:true})
 const generatedOrigin=computed(()=>editor.figure.value.imageDrafts?.find(d=>d.runId===image.value?.generated?.runId))
 const destination=ref<'new'|'current'>('new')
@@ -43,11 +45,13 @@ function textChange(field: 'title' | 'citation', event: Event) {
   if (field === 'title' && !input.value.trim()) { input.value = image.value.title; return }
   editor.editReference(image.value.id, { [field]: input.value.trim() })
 }
+function displayWidth(width:number) { return width < 1 ? width : Math.round(width) }
 function placementChange(field: 'x' | 'y' | 'width', event: Event) {
   const input = event.target as HTMLInputElement, value = Number(input.value)
   if (!image.value || !Number.isFinite(value)) return
-  const placement = field === 'width' ? resizeReference(image.value, value) : { ...image.value.placement, [field]: Math.max(-2000, Math.min(2000, value)) }
-  editor.editReference(image.value.id, { placement }); input.value = String(Math.round(image.value.placement[field]))
+  const placement = field === 'width' ? resizeReference(image.value, value) : { ...image.value.placement, [field]: Math.max(-maxCanvasSize, Math.min(maxCanvasSize, value)) }
+  editor.editReference(image.value.id, { placement })
+  input.value = String(field === 'width' ? displayWidth(image.value.placement.width) : Math.round(image.value.placement[field]))
 }
 function bind() { if (!editor.bindEvidence(region.value)) error.value = editor.notice.value }
 function regionChange(field: keyof EvidenceRegion, event: Event) {
@@ -63,8 +67,9 @@ function regionChange(field: keyof EvidenceRegion, event: Event) {
 
 <template>
   <Box class="library-body reference-panel">
-    <Box class="library-tabs"><Button size="xs" :aria-pressed="mode==='import'" @click="mode='import'">导入与重绘</Button><Button size="xs" :aria-pressed="mode==='draft'" @click="mode='draft'">AI 图像草稿</Button></Box>
+    <Box class="library-tabs"><Button size="xs" :aria-pressed="mode==='import'" @click="mode='import'">导入与重绘</Button><Button size="xs" :aria-pressed="mode==='clips'" @click="capture=false;mode='clips'">参考片段</Button><Button size="xs" :aria-pressed="mode==='draft'" @click="mode='draft'">AI 图像草稿</Button></Box>
     <ImageDraftPanel v-if="mode==='draft'" />
+    <ReferenceClips v-else-if="mode==='clips'" :key="String(capture)" :capture="capture" @back="mode='import'" />
     <template v-else>
     <Text class="panel-description">导入论文插图，手工对照绘制，或交给助手重建。</Text>
     <Field><Text>{{ busy ? '正在处理图片…' : '添加参考图' }}</Text><TextField type="file" accept="image/png,image/jpeg,image/webp" :disabled="busy" aria-label="导入参考图" @change="importImage" /></Field>
@@ -80,7 +85,7 @@ function regionChange(field: keyof EvidenceRegion, event: Event) {
       <Field v-if="editor.referenceMode.value === 'overlay'"><Box class="field-heading"><Text>参考图透明度</Text><Text>{{ Math.round(editor.referenceOpacity.value * 100) }}%</Text></Box><TextField v-model.number="editor.referenceOpacity.value" type="range" min="0.05" max="0.85" step="0.05" aria-label="参考图透明度" /></Field>
       <Box v-if="editor.referenceMode.value === 'overlay'" class="reference-placement">
         <Box class="position-grid"><Field><Text>X</Text><TextField type="number" :value="Math.round(image.placement.x)" aria-label="参考图 X 位置" @change="placementChange('x', $event)" /></Field><Field><Text>Y</Text><TextField type="number" :value="Math.round(image.placement.y)" aria-label="参考图 Y 位置" @change="placementChange('y', $event)" /></Field></Box>
-        <Field><Text>宽度（等比缩放）</Text><TextField type="number" min="1" max="2000" :value="Math.round(image.placement.width)" aria-label="参考图宽度" @change="placementChange('width', $event)" /></Field>
+        <Field><Text>宽度（等比缩放）</Text><TextField type="number" min="0" max="2000" step="any" :value="displayWidth(image.placement.width)" aria-label="参考图宽度" @change="placementChange('width', $event)" /></Field>
         <Button @click="editor.fitActiveReference"><Icon name="fit" />适配当前容器</Button>
       </Box>
       <Field><Text>来源名称</Text><TextField :key="image.id + '-title'" :value="image.title" maxlength="100" aria-label="参考图来源名称" @change="textChange('title', $event)" /></Field>
@@ -91,11 +96,13 @@ function regionChange(field: keyof EvidenceRegion, event: Event) {
         <Text class="muted-caption">区域：{{ Math.round(region.x * 100) }}%, {{ Math.round(region.y * 100) }}% · {{ Math.round(region.width * 100) }}% × {{ Math.round(region.height * 100) }}%</Text>
         <Disclosure><DisclosureTrigger size="xs">精确设置区域（%）</DisclosureTrigger><Box class="position-grid"><Field v-for="(label, key) in {x:'X',y:'Y',width:'宽度',height:'高度'}" :key="key"><Text>{{ label }}</Text><TextField type="number" min="0" max="100" step="0.1" :value="Math.round(region[key] * 10000) / 100" :aria-label="`来源区域${label}百分比`" @change="regionChange(key, $event)" /></Field></Box></Disclosure>
         <Button variant="quiet" size="xs" @click="region = { ...wholeImage }">使用整张图片</Button>
+        <Button v-if="!image.generated&&!image.clip" size="xs" @click="capture=true;mode='clips'">保存选区为参考片段</Button>
+        <Text v-if="image.clip" class="muted-caption">裁自 {{ image.clip.origin.fileName }} · {{ image.clip.guide.borrow }}</Text>
         <Text class="reference-selected">{{ object ? `关联对象：${'label' in object ? object.label : object.title}` : '先在画布选择一个节点或容器' }}</Text>
         <Button :disabled="!object" variant="primary" @click="bind"><Icon name="connect" />{{ linked ? '更新对象来源区域' : '关联到当前对象' }}</Button>
         <Button v-if="linked" variant="quiet" @click="editor.clearEvidence">解除对象来源关联</Button>
       </Box>
-      <Box class="library-tip"><Icon name="info" /><Text>原图用于重建与核对，来源和区域随图元入库；SVG 和 draw.io 仅导出重绘结果。</Text></Box>
+      <Box class="library-tip"><Icon name="info" /><Text>原图用于重建与核对，来源和区域随图元入库；投稿 SVG 仅导出重绘结果，可编辑源文件可能保留工程数据。</Text></Box>
       <Button variant="danger" @click="editor.removeReference(image.id)"><Icon name="trash" />移除当前参考图</Button>
     </template>
     <Box v-else class="empty-state"><Icon name="image" /><Text>先导入一张图，再从组件库搭建可编辑结构。</Text></Box>

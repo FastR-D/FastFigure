@@ -110,6 +110,8 @@ svg { flex-shrink: 0; }
 .icon-library > .fastui-input,.palette-library > .fastui-input { width:100%; min-width:0; font-size:12px; }
 .icon-library > .fastui-select,.palette-library > .fastui-select { width:100%; max-width:none; }
 .material-actions { display:flex; align-items:center; gap:5px; flex-wrap:wrap; font-size:11px; }
+.research-module-choices { display:grid; gap:6px; }
+.research-module-choices .material-glyph { width:18px; height:18px; }
 .icon-selected { display:flex; align-items:center; gap:12px; padding:12px; background:var(--color-panel-raised); border:1px solid var(--color-border); border-radius:7px; }
 .icon-selected > .material-glyph { width:40px; height:40px; }
 .icon-selected > div { display:grid; gap:4px; min-width:0; }
@@ -171,6 +173,12 @@ svg { flex-shrink: 0; }
 .reference-overlay { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
 .reference-overlay > img { position:absolute; max-width:none; user-select:none; pointer-events:none; }
 .reference-panel .fastui-field { min-width:0; }
+.reference-clips, .reference-guide-fields, .reference-clip-item { display:grid; gap:8px; min-width:0; overflow-wrap:anywhere; }
+.reference-guide-fields .fastui-field { display:grid; gap:4px; min-width:0; font-size:12px; }
+.reference-clips h2 { font-size:13px; margin:0; }
+.reference-clip-item { padding:12px 0; border-top:1px solid var(--color-border); font-size:12px; }
+.reference-clip-item img { display:block; object-fit:contain; width:100%; max-height:128px; }
+.reference-clip-actions { display:flex; flex-wrap:wrap; gap:6px; }
 .reference-panel .fastui-textarea { width:100%; resize:vertical; }
 .reference-panel .fastui-button { white-space:normal; }
 .reference-original-cache { display:grid; gap:8px; padding:12px; border:1px solid var(--color-border); border-radius:8px; }
@@ -368,6 +376,11 @@ svg { flex-shrink: 0; }
 .layout-dialog[open] { display:flex; flex-direction:column; overflow:hidden; }
 .layout-dialog > header,.layout-dialog > footer { flex-shrink:0; }
 .layout-dialog > .fastui-modal-body { min-height:0; overflow:auto; }
+.layout-compare-bar { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px; }
+.layout-alternatives { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.layout-alternatives .layout-preview h2 { margin:0; padding:14px 16px; font-size:14px; }
+.layout-alternatives .layout-preview > svg { height:330px; width:100%; }
+.layout-alternatives .layout-preview > button { align-self:flex-end; margin:12px; }
 .layout-dialog-grid { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(210px,1fr); gap:24px; }
 .layout-preview { display:flex; flex-direction:column; min-width:0; border:1px solid var(--color-border); border-radius:8px; background:var(--color-panel-raised); overflow:hidden; }
 .layout-preview > svg { height:320px; padding:12px; }
@@ -755,7 +768,11 @@ svg { flex-shrink: 0; }
 .attachment-picker-card > .asset-preview,.attachment-picker-card > img { width:100%; height:130px; object-fit:contain; background:var(--color-panel-raised); border-radius:4px; }
 .attachment-picker-card > span { font-size:12px; line-height:1.5; }
 .attachment-picker-card[aria-pressed=true],.paper-gallery-card[aria-pressed=true] { border-color:var(--color-accent); background:var(--color-selected); box-shadow:inset 0 0 0 1px var(--color-accent); }
-.reference-picker-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.reference-picker-grid { grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); }
+.reference-picker-item:only-child { grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:22px; }
+.reference-picker-item:only-child .attachment-picker-card { grid-row:span 2; }
+.reference-picker-item:only-child .attachment-picker-card img { height:245px; }
+.reference-panel .library-tabs { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .reference-picker-item { display:grid; gap:8px; min-width:0; align-content:start; }
 .reference-picker-item > .fastui-field { display:flex; align-items:center; gap:8px; font-size:12px; }
 .assistant-attachment-dialog .paper-gallery { padding:0; }

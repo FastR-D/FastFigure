@@ -16,7 +16,7 @@ import {publicationSettingsSchema} from './publicationContract.ts'
 import { z } from 'zod'
 import {linearGradientSchema,supportsGradient} from './gradient.ts'
 import {colorMapSchema} from './colorMappingContract.ts'
-import { referenceUseSchema,referencePurposeSchema } from './referenceInputs.ts'
+import { referenceUseSchema,referencePurposeSchema,clipInfoSchema,clipOriginSchema,evidenceRegionSchema } from './referenceInputs.ts'
 import {sketchStyleIds} from './sketchStyle.ts'
 import { iconById, paletteById } from '../data/materials.ts'
 import { structureSchema } from './structures.ts'
@@ -45,7 +45,7 @@ export function nodeSizeLimits(kind:NodeKind,units=1){
 }
 export const textStyleSchema = z.object({ family: importedFontName.optional(), size: z.number().min(1).max(256).optional(), bold: z.boolean().optional(),weight:z.number().int().min(1).max(1000).optional(), italic: z.boolean().optional(),letterSpacing:z.number().min(-32).max(128).optional(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), align: z.enum(['left','center','right']).optional() })
 export type TextStyle = z.infer<typeof textStyleSchema>
-export const chartMarkSchema=z.object({role:z.enum(['series','axis','grid','stat','heat','band','annotation','frame']),series:z.number().int().min(0).max(11).optional(),channels:z.array(z.enum(['fill','stroke','text'])).max(3).default([]),key:z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/).optional()})
+export const chartMarkSchema=z.object({methodIndex:z.number().int().min(0).max(11).optional(),role:z.enum(['series','axis','grid','stat','heat','band','annotation','frame']),series:z.number().int().min(0).max(11).optional(),channels:z.array(z.enum(['fill','stroke','text'])).max(3).default([]),key:z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/).optional()})
 const paletteIdSchema = z.string().max(120).refine(id => paletteById.has(id), '未知配色方案')
 const linearSchema=z.tuple([z.number().finite().min(-128).max(128),z.number().finite().min(-128).max(128),z.number().finite().min(-128).max(128),z.number().finite().min(-128).max(128)]).refine(m=>Math.abs(m[0]*m[3]-m[1]*m[2])>1e-8,'变换矩阵不能退化')
 const metricScaleSchema=z.number().finite().min(.05).max(16)
@@ -55,31 +55,29 @@ const fraction=z.number().finite().min(0).max(1),coordinatePoint=z.object({x:fra
 const pathPoint=coordinatePoint.extend({c1:coordinatePoint.optional(),c2:coordinatePoint.optional(),move:z.boolean().optional(),close:z.boolean().optional()})
 export const pathBindingSchema=z.object({nodeId:id,note:z.string().trim().max(240).optional(),x:fraction.optional(),y:fraction.optional(),anchorIndex:z.number().int().min(0).max(127).optional(),offsetX:z.number().min(-384).max(384).optional(),offsetY:z.number().min(-384).max(384).optional()}).superRefine((b,ctx)=>{if(b.anchorIndex!==undefined?b.x!==undefined||b.y!==undefined:b.x===undefined||b.y===undefined)ctx.addIssue({code:'custom',message:'路径绑定须选择锚点编号或完整比例坐标，不能混用'})})
 export const pathSchema=z.object({points:z.array(pathPoint).min(2).max(128),orthogonal:z.boolean().optional(),arrow:z.enum(['none','open','filled']).default('none'),startArrow:z.enum(['none','open','filled']).optional(),arrowSize:z.number().finite().min(.1).max(256).optional(),fillRule:z.enum(['nonzero','evenodd']).optional(),start:pathBindingSchema.optional(),end:pathBindingSchema.optional()})
-export const evidenceRegionSchema = z.object({
-  x: z.number().min(0).max(1), y: z.number().min(0).max(1),
-  width: z.number().positive().max(1), height: z.number().positive().max(1),
-}).refine(r => r.x + r.width <= 1.000001 && r.y + r.height <= 1.000001, '证据区域超出原图')
+export {evidenceRegionSchema}
 export const componentSourceSchema = z.object({
   nativeDetail:nativeDetailSourceSchema.optional(),
   collection:componentCollectionSchema.optional(),
   generated:generatedImageTraceSchema.optional(),
   title: z.string().min(1).max(100), reference: z.string().min(1).max(500),purpose:referencePurposeSchema.optional(),
   file:z.object({format:z.enum(['svg','drawio']),fileName:z.string().min(1).max(200),sha256:z.string().regex(/^[a-f0-9]{64}$/),page:z.object({index:z.number().int().min(0).max(49),id:z.string().max(200),name:z.string().max(100)}).optional(),objectId:z.string().max(200).optional()}).optional(),
-  image: z.object({ sha256: z.string().regex(/^[a-f0-9]{64}$/), fileName: z.string().min(1).max(200),
+  image: z.object({ origin:clipOriginSchema.optional(),sha256: z.string().regex(/^[a-f0-9]{64}$/), fileName: z.string().min(1).max(200),
     width: z.number().int().positive().max(2400), height: z.number().int().positive().max(2400), region: evidenceRegionSchema,
   }).optional(),
 }).refine(source=>!source.generated||source.image?.sha256===source.generated.sha256,'AI 草稿来源指纹不符')
 export type ComponentSource = z.infer<typeof componentSourceSchema>
 export type EvidenceRegion = z.infer<typeof evidenceRegionSchema>
 export const referenceImageSchema = z.object({
+  clip:clipInfoSchema.optional(),
   generated:generatedImageTraceSchema.optional(),
   id, title: z.string().trim().min(1).max(100), citation: z.string().trim().max(500),
   fileName: z.string().min(1).max(200), sha256: z.string().regex(/^[a-f0-9]{64}$/),
   pixelWidth: z.number().int().positive().max(2400), pixelHeight: z.number().int().positive().max(2400),
   dataUrl: z.string().max(600_000).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
-  placement: z.object({ x: z.number().finite().min(-2000).max(2000), y: z.number().finite().min(-2000).max(2000),
-    width: z.number().min(1).max(2000), height: z.number().positive().max(2000) }),
-}).refine(r => Math.abs(r.placement.width / r.placement.height - r.pixelWidth / r.pixelHeight) < 0.001, '参考图必须等比缩放').refine(r=>!r.generated||r.generated.sha256===r.sha256,'AI 草稿图片指纹不符')
+  placement: z.object({ x: z.number().finite().min(-maxCanvasSize).max(maxCanvasSize), y: z.number().finite().min(-maxCanvasSize).max(maxCanvasSize),
+    width: z.number().positive().max(2000), height: z.number().positive().max(2000) }),
+}).refine(r => Math.abs(r.placement.width / r.placement.height - r.pixelWidth / r.pixelHeight) < 0.001, '参考图必须等比缩放').refine(r=>!r.generated||r.generated.sha256===r.sha256,'AI 草稿图片指纹不符').refine(r=>!r.generated||!r.clip,'AI 草稿请使用独立的草稿来源记录')
 export type ReferenceImage = z.infer<typeof referenceImageSchema>
 export const componentRecipeSchema = z.object({
   id, version: z.number().int().positive(),

@@ -1,3 +1,4 @@
+import {assertAssistantEdit} from './assistantScope.ts'
 import {z} from 'zod'
 import {clone,parseDocument,nodeSchema,figureDocumentSchema,nodeSizeLimits,type FigureDocument,type FigureNode} from './model.ts'
 import {contentBounds,descendants,resolveStyle,translateSubtree} from './geometry.ts'
@@ -68,7 +69,7 @@ function mergeFields(target:object,changes:Record<string,unknown>){
 function managed(doc:FigureDocument,id:string){return[...doc.nodes,...doc.containers].some(o=>o.id===id&&('chart'in o&&!!o.chart||'dataChart'in o&&!!o.dataChart||'reconstruction'in o&&!!o.reconstruction||'sharedLegend'in o&&!!o.sharedLegend||'sharedColorbar'in o&&!!o.sharedColorbar||'parametric'in o&&!!o.parametric))||doc.containers.some(c=>(c.dataChart||c.reconstruction||c.sharedLegend||c.sharedColorbar||c.parametric)&&descendants(doc,c.id).some(o=>o.id===id))}
 
 /** Apply in a private copy; a missing target, stale base or invalid final graph rejects the entire batch. */
-export function applyFigurePatch(original:FigureDocument,input:unknown,preferredStyle?:StyleAsset):FigureDocument{
+export function applyFigurePatch(original:FigureDocument,input:unknown,preferredStyle?:StyleAsset,editIds?:readonly string[]):FigureDocument{
   const patch=figurePatchSchema.parse(input)
   if(patch.base!==figurePatchKey(original))throw new Error('补丁基准已变化，请基于最新工程重新生成')
   let doc=preferredStyle&&patch.operations.length?applyStyleAsset(original,preferredStyle).figure:clone(original)
@@ -129,5 +130,7 @@ export function applyFigurePatch(original:FigureDocument,input:unknown,preferred
       }
     }
   }
-  return parseDocument(doc)
+  const result=parseDocument(doc)
+  assertAssistantEdit(original,result,editIds)
+  return result
 }

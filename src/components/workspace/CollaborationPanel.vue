@@ -15,7 +15,24 @@ function toggle(thread:CommentThread){void collab.perform(`/comments/${thread.id
 function memberRoles(){return (activeAccess.value?.canManage?['owner','maintainer','editor','commenter','viewer']:['editor','commenter','viewer']).map(value=>({value,label:roleLabel(value)}))}
 function editable(member:Member){return activeAccess.value?.canInvite&&member.userId!==activeProject.value?.ownerId&&member.userId!==activeUser.value?.id&&(activeAccess.value.canManage||!['owner','maintainer'].includes(member.role))}
 async function checkpoint(){busy.value=true;try{await editor.checkpointDraft(label.value.trim()||'手动快照');label.value='';await collab.refresh()}catch(e){collab.error.value=(e as Error).message}finally{busy.value=false}}
-async function restore(){if(!restoring.value)return;busy.value=true;try{if(!editor.saved.value)await editor.checkpointDraft('恢复前未保存草稿');if(await collab.perform(`/checkpoints/${restoring.value.id}/restore`,'POST',{revision:activeProject.value?.revision})){restoring.value=null;await editor.reloadCloud(true)}}catch(e){collab.error.value=(e as Error).message}finally{busy.value=false}}
+async function restore(){
+  const checkpoint=restoring.value
+  if(!checkpoint||busy.value)return
+  const draft=editor.draftVersion(),revision=activeProject.value?.revision
+  busy.value=true
+  try{
+    if(!editor.saved.value)await editor.checkpointDraft('恢复前未保存草稿')
+    if(restoring.value!==checkpoint)return
+    if(editor.draftVersion()!==draft||activeProject.value?.revision!==revision){
+      collab.error.value='画布或云端版本已变化，请重新确认要恢复的快照'
+      return
+    }
+    if(await collab.perform(`/checkpoints/${checkpoint.id}/restore`,'POST',{revision})){
+      restoring.value=null
+      await editor.reloadCloud(true,draft)
+    }
+  }catch(e){collab.error.value=(e as Error).message}finally{busy.value=false}
+}
 </script>
 <template>
 <Box class="collaboration-panel">

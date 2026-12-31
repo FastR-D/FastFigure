@@ -6,7 +6,8 @@ import IconButton from '../ui/IconButton.vue'
 import AssetPreview from '../library/AssetPreview.vue'
 import {useEditor} from '../../composables/useEditor'
 import type {Harness} from '../../composables/useHarness'
-import {referencePurposeLabels,type ReferencePurpose,type ReferenceSelection} from '../../core/referenceInputs'
+import ReferenceGuideFields from '../references/ReferenceGuideFields.vue'
+import {defaultReferenceSelection,referencePurposeLabels,type ReferencePurpose,type ReferenceSelection,type ReferenceGuide} from '../../core/referenceInputs'
 import {importPaperReference,type PaperFigure} from '../../core/paperGallery'
 const props=defineProps<{harness:Harness;components:boolean;references:boolean}>(),editor=useEditor()
 const PaperGallery=defineAsyncComponent(()=>import('../references/PaperGallery.vue'))
@@ -29,7 +30,8 @@ function open(kind:NonNullable<typeof picker.value>){
 function close(){request?.abort();request=undefined;importing.value=false;picker.value=null;error.value=''}
 function queryChange(harness:Harness,event:Event){harness.catalogueQuery.value=(event.target as HTMLInputElement).value}
 function toggleComponent(key:string){if(keys.value.includes(key))keys.value=keys.value.filter(value=>value!==key);else if(keys.value.length<6)keys.value.push(key)}
-function toggleImage(id:string){if(images.value.some(choice=>choice.id===id))images.value=images.value.filter(choice=>choice.id!==id);else if(images.value.length<3)images.value.push({id,purpose:'style'})}
+function toggleImage(id:string){if(images.value.some(choice=>choice.id===id))images.value=images.value.filter(choice=>choice.id!==id);else if(images.value.length<3)images.value.push(defaultReferenceSelection(editor.figure.value.references.find(r=>r.id===id)!))}
+function setGuide(id:string,guide:ReferenceGuide){const item=images.value.find(choice=>choice.id===id);if(item)item.guide=guide}
 function setPurpose(id:string,purpose:ReferencePurpose){const item=images.value.find(choice=>choice.id===id);if(item)item.purpose=purpose}
 function removeComponent(key:string){props.harness.setComponentSelection(chosenComponents.value.filter(item=>item.key!==key).map(item=>item.key))}
 function removeImage(id:string){props.harness.setReferenceSelection(props.harness.selectedReferences.value.filter(choice=>choice.id!==id))}
@@ -76,7 +78,12 @@ onBeforeUnmount(()=>request?.abort())
       </template>
       <PaperGallery v-else-if="picker==='gallery'" picker :picked-id="paper?.id" @pick="paper=$event" />
       <template v-else-if="picker==='references'">
-        <Box class="attachment-picker-grid reference-picker-grid"><Box v-for="image in editor.figure.value.references" :key="image.id" class="reference-picker-item"><Button variant="quiet" class="attachment-picker-card" :aria-label="`选择参考图 ${image.title}`" :aria-pressed="images.some(choice=>choice.id===image.id)" :disabled="disabled" @click="toggleImage(image.id)"><Image :src="image.dataUrl" :alt="image.title" /><Text>{{ image.title }}</Text></Button><Field><Text>用途</Text><Select :value="images.find(choice=>choice.id===image.id)?.purpose??'style'" :options="purposes" size="sm" :disabled="disabled||!images.some(choice=>choice.id===image.id)" :aria-label="`参考用途 ${image.title}`" @change="setPurpose(image.id,$event as ReferencePurpose)" /></Field></Box></Box>
+        <Box class="attachment-picker-grid reference-picker-grid">
+<Box v-for="image in editor.figure.value.references" :key="image.id" class="reference-picker-item">
+<Button variant="quiet" class="attachment-picker-card" :aria-label="`选择参考图 ${image.title}`" :aria-pressed="images.some(choice=>choice.id===image.id)" :disabled="disabled" @click="toggleImage(image.id)"><Image :src="image.dataUrl" :alt="image.title" /><Text>{{ image.title }}</Text></Button><Field><Text>用途</Text><Select :value="images.find(choice=>choice.id===image.id)?.purpose??'style'" :options="purposes" size="sm" :disabled="disabled||!images.some(choice=>choice.id===image.id)" :aria-label="`参考用途 ${image.title}`" @change="setPurpose(image.id,$event as ReferencePurpose)" /></Field>
+          <ReferenceGuideFields v-if="images.some(choice=>choice.id===image.id)" :guide="images.find(choice=>choice.id===image.id)?.guide" :disabled="disabled" @change="setGuide(image.id,$event)" />
+        </Box>
+</Box>
         <Text v-if="!editor.figure.value.references.length" class="empty-state">还没有导入的参考图。可从“参考图”面板导入，或从“选图库”加入论文图片。</Text>
       </template>
     </ModalBody>

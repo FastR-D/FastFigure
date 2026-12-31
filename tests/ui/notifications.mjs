@@ -33,13 +33,14 @@ export async function checkNotifications({page, panel, results, saveProject}) {
     assert.deepEqual(await saveProject(),original);
     await page.unroute('https://raw.githubusercontent.com/**',fail);
     // A failed request can be retried and reported again after dismissal.
-    await page.route('**/api/harness/status',fail);
+    await page.route('**/api/projects/one/harness/profiles',fail);
     await panel.getByRole('button',{name:'切换模型设置',exact:true}).click();
     const settings=page.getByRole('dialog',{name:'助手设置',exact:true});
-    await settings.getByRole('button',{name:'重新检测 Harness',exact:true}).click();await settings.getByRole('alert').waitFor();
+    await settings.getByRole('button',{name:'重新检测 Harness',exact:true}).click();await settings.getByText(/Failed to fetch|不可用|连接失败/).first().waitFor();
     assert.equal(await panel.getByText('Failed to fetch',{exact:true}).isVisible(),false);
-    await page.unroute('**/api/harness/status',fail);
+    await page.unroute('**/api/projects/one/harness/profiles',fail);
     await settings.getByRole('button',{name:'重新检测 Harness',exact:true}).click();
+    await settings.getByText('CLI 可用',{exact:true}).waitFor();
     await settings.getByRole('button',{name:'完成',exact:true}).click();
     assert.deepEqual(await saveProject(),original);
 }

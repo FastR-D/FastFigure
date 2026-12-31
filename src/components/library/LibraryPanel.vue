@@ -14,6 +14,8 @@ import AssetPreview from './AssetPreview.vue'
 import ComponentPreview from './ComponentPreview'
 import StyleGallery from './StyleGallery.vue'
 import StyleAssetLibrary from './StyleAssetLibrary.vue'
+import {researchMatches} from '../../data/researchIcons'
+import ResearchModuleChoices from './ResearchModuleChoices.vue'
 import ReferencePanel from '../references/ReferencePanel.vue'
 import IconLibrary from './IconLibrary.vue'
 import PaletteLibrary from './PaletteLibrary.vue'
@@ -32,6 +34,7 @@ function rename(id:string,label:string){renaming.value=id;renameValue.value=labe
 function finishRename(){const id=renaming.value;renaming.value='';if(!id||!renameValue.value.trim())return;editor.update(doc=>{const o=findObject(doc,id);if(o){if('kind'in o){o.label=renameValue.value;delete o.name}else o.title=renameValue.value}})}
 const query = ref(''), category = ref('all')
 const error = ref('')
+const suggestedModules=computed(()=>['all','model'].includes(category.value)?researchMatches(query.value).modules:[])
 const filtered = computed(() => seeds.filter(s => (category.value === 'all' || s.category === category.value) && `${s.name} ${s.label} ${s.note} ${s.kind}`.toLowerCase().includes(query.value.toLowerCase())))
 const galleryParts=galleryPrimitives()
 const filteredGalleryParts=computed(()=>galleryParts.filter(a=>(category.value==='all'||a.tags.includes(category.value))&&`${a.name} ${a.description} ${a.tags.join(' ')}`.toLowerCase().includes(query.value.trim().toLowerCase())))
@@ -70,8 +73,9 @@ const layers = computed(() => {
       <Box class="library-search"><Icon name="search" /><TextField v-model="query" aria-label="搜索组件" placeholder="搜索组件..." /></Box>
       <Select :value="category" :options="[{value:'all',label:'全部组件'}, {value:'basic',label:'基础形状'}, {value:'model',label:'模型与计算'}, {value:'system',label:'系统与数据'}, {value:'structure',label:'论文结构图'}]" aria-label="组件分类" @change="category = $event" />
       <Text v-if="editor.libraryTab.value==='recipes'" class="panel-description">支持分层、层级、辐射、双循环、泳道、集合交叠和圈层等论文结构。配置预览后插入，内部图元可独立编辑。</Text>
-      <Box class="section-eyebrow"><Text>{{ editor.libraryTab.value === 'basic' ? '基础科研组件' : '可调参数的组合' }}</Text><Text>{{ editor.libraryTab.value === 'basic' ? filtered.length+diagramShapes.length+filteredGalleryParts.length : filteredRecipes.length+filteredPaperAssets.length }} 个</Text></Box>
+      <Box class="section-eyebrow"><Text>{{ editor.libraryTab.value === 'basic' ? '基础科研组件' : '可调参数的组合' }}</Text><Text>{{ editor.libraryTab.value === 'basic' ? filtered.length+diagramShapes.length+filteredGalleryParts.length+suggestedModules.length : filteredRecipes.length+filteredPaperAssets.length }} 个</Text></Box>
       <template v-if="editor.libraryTab.value === 'basic'">
+      <ResearchModuleChoices :items="suggestedModules" />
       <Box class="component-grid">
         <Button v-for="kind in diagramShapes" :key="kind" variant="quiet" class="component-card" draggable="true" :aria-label="`添加${nodeKindLabels[kind]}`" @dragstart="editor.libraryDrag.start($event,{kind:'node',nodeKind:kind,label:nodeKindLabels[kind],extras:{}})" @click="editor.addNode(kind,nodeKindLabels[kind])"><Box class="component-thumbnail"><ComponentPreview :kind="kind" :label="nodeKindLabels[kind]" /></Box><Text class="component-name">{{ nodeKindLabels[kind] }}</Text></Button>
         <Button v-for="seed in filtered" :key="seed.id" variant="quiet" class="component-card" draggable="true" @dragstart="editor.libraryDrag.start($event,{kind:'node',nodeKind:seed.kind,label:seed.label,extras:{visual:seed.visual,structure:seed.structure,path:seed.path}})" :title="seed.reference?.description ?? seed.note" :aria-label="`添加${seed.name}`" @click="editor.addNode(seed.kind, seed.label, {visual:seed.visual,structure:seed.structure,path:seed.path})">
@@ -83,7 +87,7 @@ const layers = computed(() => {
       <Box class="asset-grid"><Button v-for="asset in filteredGalleryParts" :key="asset.id" class="asset-card" variant="quiet" draggable="true" :aria-label="`查看图库构件 ${asset.name}`" @dragstart="editor.libraryDrag.start($event,{kind:'asset',asset})" @click="editor.assetDialog.value={mode:'template',asset}"><AssetPreview :asset="asset" /><Box><Text class="asset-name">{{ asset.name }}</Text><Text class="component-note">{{ asset.description }}</Text></Box></Button></Box>
       </template>
       <Box v-else-if="editor.libraryTab.value === 'recipes'" class="asset-grid"><Button v-for="asset in filteredPaperAssets" :key="asset.id" class="asset-card" variant="quiet" draggable="true" @dragstart="editor.libraryDrag.start($event,{kind:'asset',asset})" :aria-label="`查看论文图示 ${asset.name}`" @click="editor.assetDialog.value={mode:'template',asset}"><AssetPreview :asset="asset" /><Box><Text class="asset-name">{{ asset.name }}</Text><Text class="component-note">论文图示 · 点击预览</Text></Box></Button><Button v-for="r in filteredRecipes" :key="r.id" class="asset-card" variant="quiet" draggable="true" @dragstart="editor.libraryDrag.start($event,{kind:'asset',asset:r.asset})" :aria-label="`配置${r.name}`" @click="editor.assetDialog.value = {mode:'recipe',recipeId:r.id}"><AssetPreview :asset="r.asset" /><Box><Text class="asset-name">{{ r.name }}</Text><Text class="component-note">{{ r.asset.figure.nodes.length }} 个节点 · 点击配置</Text></Box></Button></Box>
-      <Text v-if="editor.libraryTab.value === 'basic' && !filtered.length&&!diagramShapes.length&&!filteredGalleryParts.length || editor.libraryTab.value === 'recipes' && !filteredRecipes.length&&!filteredPaperAssets.length" class="empty-state">没有匹配的组件，试试其他关键词。</Text>
+      <Text v-if="editor.libraryTab.value === 'basic' && !suggestedModules.length&&!filtered.length&&!diagramShapes.length&&!filteredGalleryParts.length || editor.libraryTab.value === 'recipes' && !filteredRecipes.length&&!filteredPaperAssets.length" class="empty-state">没有匹配的组件，试试其他关键词。</Text>
       <Box class="library-tip"><Icon name="info" /><Text>{{ editor.libraryTab.value === 'basic' ? '拖到画布指定位置，或点击自动添加。' : '拖拽使用默认参数；点击可配置，内部图元保持可编辑。' }}</Text></Box>
       <Field><Text>导入插画图片</Text><TextField type="file" accept="image/png,image/jpeg,image/webp" aria-label="导入插画图片" @change="importIllustration" /></Field><Text v-if="error" role="alert" class="error-text">{{ error }}</Text>
       <Button size="xs" @click="editor.vectorImportOpen.value=true">导入 SVG / draw.io</Button>

@@ -126,4 +126,33 @@ describe('data-first chart selection and native scatter',()=>{
     expect(replaceDataChart(figure,'stage',changed).document.nodes.find(n=>n.chart?.key==='series-0-point-0')!.id).toBe(point.id)
     expect(()=>parseChartRecommendationResponse(response({...ready(),labelColumn:'c1'}),createExample(),source())).toThrow('不同的列')
   })
+  it('reopens explicit numeric mappings without interpreting their names as reserved columns',()=>{
+    const data=parseChartDataset('Run,Score,_label,Score_err\n1,2,4,6\n2,3,5,7',metadata)
+    const request={...ready(),xColumn:'c0',series:[{column:'c1'},{column:'c2'},{column:'c3'}]}
+    const figure=parseChartRecommendationResponse(response(request),createExample(),data).figure!
+    const spec=rootContainer(figure).dataChart!.spec,table=chartTableText(spec)
+    expect(spec.series).toHaveLength(3)
+    const reopened=parseChartTable(table,spec.xMode,spec.kind,spec)
+    expect(reopened.series).toEqual(spec.series)
+    expect(reopened.pointLabels).toBeUndefined()
+    const edited=parseChartTable(table.replace('1\t2\t4','1\t2\t8'),spec.xMode,spec.kind,spec)
+    expect(edited.series[1]).toEqual({name:'_label',values:[8,5]})
+    expect(parseChartTable(table,spec.xMode,spec.kind)).toMatchObject({
+      series:[{name:'Score',values:[2,3],errors:[6,7]}],pointLabels:['4','5'],
+    })
+    const replacement='Run,Value,Value_err,_label\n1,8,0.1,A\n2,9,0.2,B'
+    expect(parseChartTable(replacement,spec.xMode,spec.kind,spec)).toMatchObject({
+      series:[{name:'Value',values:[8,9],errors:[.1,.2]}],pointLabels:['A','B'],
+    })
+  })
+  it('keeps actual error and label columns separate from literal names that shadow them',()=>{
+    const data=parseChartDataset('Run,Score,Score_err,_label,SE,Model\n1,2,4,6,0.1,A\n2,3,5,7,0.2,B',metadata)
+    const request={...ready(),xColumn:'c0',labelColumn:'c5',series:[{column:'c1',errorColumn:'c4'},{column:'c2'},{column:'c3'}]}
+    const figure=parseChartRecommendationResponse(response(request),createExample(),data).figure!
+    const spec=rootContainer(figure).dataChart!.spec,table=chartTableText(spec)
+    expect(new Set(table.split('\n')[0]!.split('\t')).size).toBe(6)
+    const reopened=parseChartTable(table,spec.xMode,spec.kind,spec)
+    expect(reopened.series).toEqual(spec.series)
+    expect(reopened.pointLabels).toEqual(['A','B'])
+  })
 })

@@ -1,3 +1,4 @@
+import {assertAssistantEdit} from './assistantScope.ts'
 import {z} from 'zod'
 import {clone,type FigureDocument} from './model.ts'
 import type {StyleAsset} from './styleAsset.ts'
@@ -19,7 +20,7 @@ export class FigurePatchStream{
   private operations:FigurePatchOperation[]=[]
   private complete:z.infer<typeof completeSchema>|undefined
   private readonly base:string
-  constructor(original:FigureDocument,private readonly preferredStyle?:StyleAsset){this.preview=clone(original);this.base=figurePatchKey(original)}
+  constructor(private readonly original:FigureDocument,private readonly preferredStyle?:StyleAsset,private readonly editIds?:readonly string[]){this.preview=clone(original);this.base=figurePatchKey(original)}
   push(chunk:string):boolean{
     if(this.legacy)return false
     this.bytes+=chunk.length;if(this.bytes>300_000)throw new Error('流式补丁超过输出限制')
@@ -46,6 +47,7 @@ export class FigurePatchStream{
     if(batch.seq!==this.revision+1)throw new Error('流式补丁序号不连续或重复')
     if(this.operations.length+batch.operations.length>600)throw new Error('流式补丁最多 600 项操作')
     const candidate=applyFigurePatch(this.preview,{base:figurePatchKey(this.preview),operations:batch.operations},this.revision===0?this.preferredStyle:undefined)
+    if(this.editIds)assertAssistantEdit(this.original,candidate,this.editIds)
     this.preview=candidate;this.operations.push(...batch.operations);this.revision=batch.seq
   }
   finish(){
@@ -57,8 +59,8 @@ export class FigurePatchStream{
   }
 }
 
-export function decodeFigurePatchStream(text:string,original:FigureDocument,preferredStyle?:StyleAsset){
-  const stream=new FigurePatchStream(original,preferredStyle);stream.push(text)
+export function decodeFigurePatchStream(text:string,original:FigureDocument,preferredStyle?:StyleAsset,editIds?:readonly string[]){
+  const stream=new FigurePatchStream(original,preferredStyle,editIds);stream.push(text)
   const response=stream.finish()
   return response?{response,figure:stream.preview}:undefined
 }

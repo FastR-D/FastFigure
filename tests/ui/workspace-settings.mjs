@@ -1,31 +1,44 @@
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
+import {advanced} from './workspace.mjs';
 
 export async function checkWorkspaceSettings({page,canvas,panel,original,saveProject,undo,results}){
-    const help=await page.locator('.workspace-help-trigger').boundingBox(),avatar=await page.locator('.user-avatar').boundingBox();assert(help.width>=avatar.width*.9);assert(help.height>=avatar.height*.9);
+    const menu=page.getByRole('button',{name:'工作空间菜单',exact:true});assert(await menu.isVisible());
     const navigation=page.getByRole('navigation',{name:'工作区导航',exact:true});await navigation.getByRole('button',{name:'助手',exact:true}).click();
     assert.equal(await panel.locator('.assistant-settings,header.assistant-heading').count(),0);
     const taskRow=await panel.locator('.assistant-task-row').evaluate(element=>{const label=element.querySelector('span').getBoundingClientRect(),dropdown=element.querySelector('select').getBoundingClientRect();return{labelX:label.x,labelEnd:label.right,selectX:dropdown.x,labelY:label.y+label.height/2,selectY:dropdown.y+dropdown.height/2};});assert(taskRow.selectX>taskRow.labelEnd);assert((await panel.getByRole('combobox',{name:'助手本轮任务',exact:true}).boundingBox()).height<=24);assert(Math.abs(taskRow.labelY-taskRow.selectY)<1);
     assert.equal(await panel.getByRole('button',{name:'助手设置',exact:true}).count(),0);await panel.getByRole('button',{name:'切换模型设置',exact:true}).click();const dialog=page.getByRole('dialog',{name:'助手设置',exact:true});await dialog.waitFor();const box=await dialog.boundingBox();assert(Math.abs(box.x+box.width/2-960)<1);assert(Math.abs(box.y+box.height/2-540)<1);assert.equal(await dialog.getByRole('button',{name:'运行时限',exact:true}).count(),0);
-    const model=dialog.getByRole('textbox',{name:'Harness 模型',exact:true});await model.waitFor();const prior=await model.inputValue();await model.fill('workspace-test-model');await dialog.getByRole('button',{name:'完成',exact:true}).click();await dialog.waitFor({state:'hidden'});
-    await panel.getByRole('button',{name:'切换模型设置',exact:true}).click();assert.equal(await model.inputValue(),'workspace-test-model');await model.fill(prior);await page.screenshot({path:join(results,'assistant-settings.png'),animations:'disabled'});await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert(!('timeoutSeconds'in await page.evaluate(()=>JSON.parse(localStorage.getItem('fastfigure.harness.settings')??'{}'))));
+    const provider=dialog.getByRole('combobox',{name:'Harness 类型',exact:true});
+    await provider.selectOption({label:'Claude'});
+    await dialog.getByRole('button',{name:'保存 Harness 设置',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    await panel.getByRole('button',{name:'切换模型设置',exact:true}).click();assert.equal(await provider.inputValue(),'claude');
+    await provider.selectOption({label:'Codex'});await page.screenshot({path:join(results,'assistant-settings.png'),animations:'disabled'});
+    await dialog.getByRole('button',{name:'保存 Harness 设置',exact:true}).click();await dialog.waitFor({state:'hidden'});
+    const execution=await page.evaluate(()=>JSON.parse(localStorage.getItem('fastfigure.harness.execution')));
+    assert.equal(execution.provider,'codex');assert(!('timeoutSeconds' in execution));
     await navigation.getByRole('button',{name:'组件',exact:true}).click();assert.deepEqual(await saveProject(),original);
     const width=page.getByRole('spinbutton',{name:'画布宽度',exact:true}),height=page.getByRole('spinbutton',{name:'画布高度',exact:true});assert.equal(await width.inputValue(),'1000');assert.equal(await height.inputValue(),'620');
     await width.fill('1200');await width.press('Enter');await height.fill('800');await height.press('Enter');const resized=await saveProject();assert.deepEqual(resized.canvas,{...original.canvas,width:1200,height:800});assert.deepEqual(resized.nodes,original.nodes);assert.deepEqual(resized.edges,original.edges);assert.equal(await canvas.getAttribute('viewBox'),'0 0 1200 800');const paper=await page.locator('.figure-paper').boundingBox();assert(Math.abs(paper.width/paper.height-1.5)<.01);
-    for(const value of ['400','','4097']){await width.fill(value);await width.press('Enter');assert.equal(await width.inputValue(),'1200');assert.deepEqual(await saveProject(),resized);}
-    const png=await page.evaluate(async()=>{const {exportPng}=await import('/src/core/export.ts'),blob=await exportPng(JSON.parse(localStorage.getItem('fastfigure.project.v2'))),image=await createImageBitmap(blob),result={width:image.width,height:image.height,type:blob.type};image.close();return result;});assert.deepEqual(png,{width:2400,height:1600,type:'image/png'});
+    for(const value of ['400','','4097','1200.5']){await width.fill(value);await width.press('Enter');assert.equal(await width.inputValue(),'1200');assert.deepEqual(await saveProject(),resized);}
+    await height.fill('200');await height.press('Tab');assert.equal(await height.inputValue(),'800');
+    assert.equal(await height.getAttribute('aria-invalid'),'true');assert.deepEqual(await saveProject(),resized);
+    const png=await page.evaluate(async doc=>{const {exportPng}=await import('/src/core/export.ts'),blob=await exportPng(doc),image=await createImageBitmap(blob),result={width:image.width,height:image.height,type:blob.type};image.close();return result;},resized);assert.deepEqual(png,{width:2400,height:1600,type:'image/png'});
     await page.screenshot({path:join(results,'custom-canvas.png'),animations:'disabled'});await undo();await undo();assert.deepEqual(await saveProject(),original);assert.equal(await width.inputValue(),'1000');assert.equal(await height.inputValue(),'620');
+    assert.notEqual(await height.getAttribute('aria-invalid'),'true');
 }
 
 export async function checkRootDeletion({page,saveProject,undo,results}){
     const original=await saveProject(),canvas=page.getByTestId('figure-canvas'),sidebar=page.locator('#workspace-sidebar'),inspector=page.getByRole('complementary',{name:'对象属性',exact:true});
     const search=sidebar.getByRole('textbox',{name:'搜索组件',exact:true});await search.fill('Editing text');await search.press('Delete');assert.deepEqual(await saveProject(),original);await search.fill('');
-    await canvas.locator('[data-container-handle="stage"]').press('Enter');await inspector.getByRole('button',{name:'删除容器',exact:true}).waitFor();await page.keyboard.press('Delete');
+    const clear=inspector.getByRole('button',{name:'清空画布内容',exact:true});
+    await canvas.locator('[data-container-handle="stage"]').press('Space');await page.keyboard.press('Delete');
     const blank=await saveProject();assert.equal(blank.nodes.length,0);assert.equal(blank.edges.length,0);assert.equal(blank.containers.length,1);assert.deepEqual(blank.containers[0].visual,{fill:'none',stroke:'none'});assert.equal(blank.containers[0].width,original.canvas.width);assert.equal(blank.containers[0].height,original.canvas.height);assert.equal(await canvas.locator('[data-object-paint-id]').count(),0);
     await page.screenshot({path:join(results,'deleted-root-canvas.png'),animations:'disabled'});
     await sidebar.getByRole('button',{name:'添加矩形',exact:true}).click();assert.equal((await saveProject()).nodes.length,1);await undo();assert.deepEqual(await saveProject(),blank);await undo();assert.deepEqual(await saveProject(),original);
     await page.getByRole('button',{name:'重做 · Ctrl / ⌘ Shift Z',exact:true}).click();assert.deepEqual(await saveProject(),blank);await undo();assert.deepEqual(await saveProject(),original);
-    await inspector.getByRole('button',{name:'删除容器',exact:true}).click();assert.deepEqual(await saveProject(),blank);await undo();assert.deepEqual(await saveProject(),original);
+    await advanced(page);
+    await clear.click();assert.deepEqual(await saveProject(),blank);await undo();assert.deepEqual(await saveProject(),original);
 }
 
 export async function checkCompactAttachments({page,panel,saveProject,undo,choose,results}){
@@ -38,7 +51,13 @@ export async function checkCompactAttachments({page,panel,saveProject,undo,choos
     await page.screenshot({path:join(results,'compact-component-dialog.png'),animations:'disabled'});await componentDialog.getByRole('button',{name:'关闭组件弹窗',exact:true}).click();await sidebar.getByRole('textbox',{name:'搜索组件',exact:true}).fill('');
     await navigation.getByRole('button',{name:'助手',exact:true}).click();assert.equal(await panel.getByRole('button',{name:'助手设置',exact:true}).count(),0);assert.equal(await panel.getByText(/参考组件（/).count(),0);
     const task=await panel.getByRole('combobox',{name:'助手本轮任务',exact:true}).boundingBox();assert(task.height<=24);
-    await panel.getByRole('button',{name:'切换模型设置',exact:true}).click();const settings=page.getByRole('dialog',{name:'助手设置',exact:true});assert((await settings.locator(':scope > header').boundingBox()).height<=50);assert((await settings.boundingBox()).height<360);await page.screenshot({path:join(results,'compact-assistant-settings.png'),animations:'disabled'});await settings.getByRole('button',{name:'完成',exact:true}).click();
+    await panel.getByRole('button',{name:'切换模型设置',exact:true}).click();const settings=page.getByRole('dialog',{name:'助手设置',exact:true});
+    assert((await settings.locator(':scope > header').boundingBox()).height<=50);
+    // The embedded execution settings add four fields. Keep the surrounding controls compact.
+    const dialogHeight=(await settings.boundingBox()).height,executionHeight=(await settings.locator('.harness-settings').boundingBox()).height;
+    assert(dialogHeight-executionHeight<360);assert(dialogHeight<page.viewportSize().height*.6);
+    assert(await settings.locator('.fastui-modal-body').evaluate(el=>el.scrollHeight<=el.clientHeight+1));
+    await page.screenshot({path:join(results,'compact-assistant-settings.png'),animations:'disabled'});await settings.getByRole('button',{name:'完成',exact:true}).click();
     const draft=panel.getByRole('textbox',{name:'绘图要求',exact:true}),prior=await draft.inputValue();await draft.fill('Keep my request while adding references.');
     await panel.getByRole('button',{name:'选组件',exact:true}).click();const components=page.getByRole('dialog',{name:'选择参考组件',exact:true});await components.getByRole('searchbox',{name:'搜索参考组件',exact:true}).fill('训练部署');const card=components.getByRole('button',{name:'选择组件 训练部署 · 阶段与参数迁移',exact:true});await card.click();await components.getByRole('button',{name:'取消',exact:true}).click();assert.equal(await panel.getByRole('button',{name:'移除参考组件 训练部署 · 阶段与参数迁移',exact:true}).count(),0);
     await panel.getByRole('button',{name:'选组件',exact:true}).click();await card.click();await page.screenshot({path:join(results,'component-attachment-picker.png'),animations:'disabled'});await components.getByRole('button',{name:'插入本轮',exact:true}).click();await panel.getByRole('button',{name:'移除参考组件 训练部署 · 阶段与参数迁移',exact:true}).waitFor();assert.deepEqual(await saveProject(),original);

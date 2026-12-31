@@ -76,6 +76,7 @@ const badge = computed(() => {
       <Text v-if="turn.textCheck" class="muted-caption">生成时文字检查：{{ turn.textCheck.total }} 项 · {{ turn.textCheck.engine }}</Text>
       <StyleAssetSummary v-if="turn.styleReference" :asset="turn.styleReference" /><CompositionPlanView v-if="turn.compositionRecord" :record="turn.compositionRecord" adoptable :disabled="harness.locked.value||harness.loading.value||!turn.available" @adopt="harness.adoptComposition(turn.id)" />
       <Text v-if="turn.adoptedComposition" class="muted-caption">依据方案：{{ turn.adoptedComposition.plan.title }}</Text>
+      <Text v-if="turn.editIds" class="muted-caption" :title="turn.editIds.join('、')">仅改选区 · 已固定 {{ turn.editIds.length }} 项</Text>
       <ReferenceUseSummary :inputs="turn.referenceInputs" :uses="turn.referenceUse" :run-id="turn.id" :available="turn.available" /><ChartRecommendation v-if="turn.chartRecommendation" :report="turn.chartRecommendation" /><ChartPreparationPreview v-if="turn.chartRecommendation?.preparation" :preparation="turn.chartRecommendation.preparation" :read-only="turn.chartRecommendation.recommendation.status!=='prepare'" :disabled="harness.locked.value||harness.loading.value" @adopt="harness.resumeDataSelection(turn.content)" />
       <Text v-if="turn.status === 'completed' && !turn.hasProposal&&!turn.visualAudit&&!turn.designReview&&!turn.compositionRecord" class="muted-caption">本轮没有待应用的图件。</Text>
       <Text v-if="turn.designReview" class="muted-caption">整图设计审阅 · 建议供判断，未修改画布</Text>

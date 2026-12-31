@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
-export async function checkAssistant({ page, base, results, panel, turn, send, run, saveProject, undo, choose }) {
+import { advanced, openProject } from './workspace.mjs';
+import { observeCommands } from './fixture-harness.mjs';
+export async function checkAssistant({ page, results, panel, turn, send, run, saveProject, undo, choose, commandRequest, getCommand }) {
+    const commandCount = path => page.evaluate(path => window.testCommands.filter(c => c.path === path).length, path);
     const original = await saveProject(), asset = await page.evaluate(async () => { const {buildRecipe,componentRecipes} = await import('/src/data/recipes.ts'); return buildRecipe('pipeline',componentRecipes.find(recipe=>recipe.id==='pipeline').defaults); });
     await page.getByRole('button',{name:'助手',exact:true}).click();await panel.getByRole('button',{name:'新建会话',exact:true}).click();
     const streamed=await send('STREAM_PATCH_TEST：分两批更新编码器标签和注释。'),live=turn(streamed.id).getByLabel('流式候选预览',{exact:true});await live.waitFor();
@@ -47,32 +49,31 @@ export async function checkAssistant({ page, base, results, panel, turn, send, r
     await turn(planned.id).getByText('分区与绘制思路', { exact: true }).click();
     await turn(planned.id).getByText(/· 处理$/).waitFor();
     assert.deepEqual(await saveProject(), original);
-    let imageRequests=0;const countImages=r=>{if(r.method()==='POST'&&r.url().endsWith('/api/image-drafts/runs'))imageRequests++};page.on('request',countImages);
+    const imagePath='/api/image-drafts/runs', initialDrafts=await commandCount(imagePath);
     await turn(planned.id).getByRole('button',{name:'用此方案准备图像草稿',exact:true}).click();
     await page.getByLabel('草稿采用的绘图方案',{exact:true}).waitFor();
-    assert.equal(imageRequests,0);assert.equal(await page.getByRole('textbox',{name:'AI 草稿内容规格',exact:true}).inputValue(),record.plan.goal);assert(await page.getByRole('textbox',{name:'AI 草稿内容规格',exact:true}).getAttribute('readonly')!==null);assert.deepEqual(await saveProject(),original);
-    const imageResponse=page.waitForResponse(r=>r.url().endsWith('/api/image-drafts/runs')&&r.request().method()==='POST');
-    await page.getByRole('button',{name:'生成一张草稿',exact:true}).click();const imageAccepted=await imageResponse;assert.equal(imageAccepted.status(),202);const imageDraft=await imageAccepted.json(),imageInput=imageAccepted.request().postDataJSON();assert.deepEqual(imageInput.composition,record);assert.deepEqual(imageInput.style.lineStyle,record.styleReference.lineStyle);
+    assert.equal(await commandCount(imagePath),initialDrafts);assert.equal(await page.getByRole('textbox',{name:'AI 草稿内容规格',exact:true}).inputValue(),record.plan.goal);assert(await page.getByRole('textbox',{name:'AI 草稿内容规格',exact:true}).getAttribute('readonly')!==null);assert.deepEqual(await saveProject(),original);
+    const imageDraft=await commandRequest(imagePath,()=>page.getByRole('button',{name:'生成一张草稿',exact:true}).click());
+    assert.deepEqual(imageDraft.input.composition,record);assert.deepEqual(imageDraft.input.style.lineStyle,record.styleReference.lineStyle);
     await page.getByRole('button',{name:`放大草稿 ${record.plan.title}`,exact:true}).waitFor();
-    const generatedPlan=await(await page.request.get(`${base}/api/image-drafts/runs/${imageDraft.id}`)).json();assert.deepEqual(generatedPlan.origin.composition,record);assert.equal(imageRequests,1);assert.deepEqual(await saveProject(),original);
-    await page.getByRole('button',{name:'清除草稿方案',exact:true}).click();await page.getByRole('button',{name:'助手',exact:true}).click();page.off('request',countImages);
-    let requests = 0;
-    page.on('request', r => { if (r.method() === 'POST' && r.url().endsWith('/api/harness/runs'))
-        requests++; });
+    const generatedPlan=await getCommand(`${imagePath}/${imageDraft.id}`);assert.deepEqual(generatedPlan.origin.composition,record);assert.equal(await commandCount(imagePath),initialDrafts+1);assert.deepEqual(await saveProject(),original);
+    await page.getByRole('button',{name:'清除草稿方案',exact:true}).click();await page.getByRole('button',{name:'助手',exact:true}).click();
+    const runPath = '/api/harness/runs', initialRuns = await commandCount(runPath);
     await turn(planned.id).getByRole('button', { name: '采用绘图方案', exact: true }).click();
     await panel.getByRole('button', { name: '清除已采用方案', exact: true }).waitFor();
-    assert.equal(requests, 0);
+    assert.equal(await commandCount(runPath), initialRuns);
     await page.getByRole('button', { name: '样式', exact: true }).click();
     await page.getByRole('button', { name: '移除风格 Quiet paper', exact: true }).click();
     await page.getByRole('button', { name: '助手', exact: true }).click();
     await page.getByTestId('figure-canvas').getByRole('button', { name: '选择 Input tokens', exact: true }).click();
+    await advanced(page);
     const label = page.getByRole('textbox', { name: '对象标签', exact: true });
     await label.fill('Changed after planning');
     await label.press('Tab');
     await panel.getByRole('textbox', { name: '绘图要求', exact: true }).fill('COMPOSITION_PLAN_DRAW');
     await panel.getByRole('button', { name: '发送要求', exact: true }).click();
     await panel.getByRole('alert').filter({ hasText: '已变化' }).first().waitFor();
-    assert.equal(requests, 0);
+    assert.equal(await commandCount(runPath), initialRuns);
     await undo();
     const drawn = await send('COMPOSITION_PLAN_DRAW：按采用方案绘制。');
     await turn(drawn.id).getByRole('button', { name: '应用候选图', exact: true }).waitFor();
@@ -102,11 +103,14 @@ export async function checkAssistant({ page, base, results, panel, turn, send, r
         const{buildRecipe}=await import('/src/data/recipes.ts'),{createBlank}=await import('/src/core/model.ts'),{instantiateComponent,scaleComponent}=await import('/src/core/assets.ts');
         const placed=instantiateComponent(createBlank(),scaleComponent(buildRecipe('tensor-stack',{layers:5,rows:4,columns:5,spacing:'normal',tilt:'steep',note:'show'}),.6),'stage'),doc=placed.document,owner=doc.containers.find(c=>c.id===placed.containerId);doc.nodes.find(n=>n.id===owner.parametric.objects['tensor-label']).label='Human feature maps';doc.nodes.push({id:'parameter-receiver',kind:'module',label:'Encoder',parentId:'stage',x:700,y:230,width:100,height:70});doc.edges.push({id:'parameter-output',source:owner.parametric.objects.output,target:'parameter-receiver',sourcePort:'right',targetPort:'left'});return{figure:doc,ownerId:owner.id};
     });
-    await page.getByRole('button',{name:'工程',exact:true}).click();await page.getByLabel('导入工程文件',{exact:true}).setInputFiles({name:'parameter-source.fastfigure.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(parameterSource.figure))});await page.getByRole('dialog',{name:'工程管理',exact:true}).waitFor({state:'hidden'});const parameterBefore=await saveProject();
+    await openProject(page);
+    await page.getByLabel('导入工程文件',{exact:true}).setInputFiles({name:'parameter-source.fastfigure.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(parameterSource.figure))});await page.getByRole('dialog',{name:'工程管理',exact:true}).waitFor({state:'hidden'});const parameterBefore=await saveProject();
     const parameterPlanButton=panel.getByRole('button',{name:'清除已采用方案',exact:true});if(await parameterPlanButton.count())await parameterPlanButton.click();await choose('助手本轮任务','调整已有组合参数',panel);await panel.getByText('可调整的画布组合 · 1',{exact:true}).click();await panel.getByRole('button',{name:`定位参数组合 ${parameterSource.ownerId}`,exact:true}).click();
     const parameterRun=await send('RECIPE_UPDATES_TEST：把当前张量改为7片、5行，保持外框、手工标题和连接。');assert.equal(parameterRun.input.intent,'edit-recipes');assert.deepEqual(parameterRun.input.catalogue,[]);assert.equal(parameterRun.input.librarySearch,false);assert.equal(parameterRun.input.libraryReview,false);
     const parameterTurn=turn(parameterRun.id),parameterReport=parameterTurn.getByRole('group',{name:'组合参数更新报告',exact:true});await parameterReport.waitFor();await parameterReport.getByText('透视张量栈 · 已生成参数更新',{exact:true}).click();await parameterReport.getByText('示意片层数：5 → 7',{exact:true}).waitFor();const parameterCompleted=await run(parameterRun.id),parameterCandidate=parameterCompleted.events.find(event=>event.proposal).proposal;assert.equal(parameterCompleted.summary.recipeUpdates[0].after.layers,7);assert.equal(parameterCompleted.summary.review,'pending');assert.deepEqual(await saveProject(),parameterBefore);assert(parameterCandidate.nodes.some(node=>node.label==='Human feature maps'));assert.deepEqual(parameterCandidate.edges.find(edge=>edge.id==='parameter-output'),parameterBefore.edges.find(edge=>edge.id==='parameter-output'));
-    await parameterTurn.getByRole('button',{name:'应用候选图',exact:true}).click();assert.deepEqual(await saveProject(),parameterCandidate);await undo();assert.deepEqual(await saveProject(),parameterBefore);await page.reload();await page.getByTestId('figure-canvas').waitFor();await page.getByRole('button',{name:'助手',exact:true}).click();await turn(parameterRun.id).getByRole('group',{name:'组合参数更新报告',exact:true}).waitFor();assert.deepEqual(await saveProject(),parameterBefore);
+    await parameterTurn.getByRole('button',{name:'应用候选图',exact:true}).click();assert.deepEqual(await saveProject(),parameterCandidate);await undo();assert.deepEqual(await saveProject(),parameterBefore);
+    await page.reload();await page.getByTestId('figure-canvas').waitFor();await observeCommands(page);
+    await page.getByRole('button',{name:'助手',exact:true}).click();await turn(parameterRun.id).getByRole('group',{name:'组合参数更新报告',exact:true}).waitFor();assert.deepEqual(await saveProject(),parameterBefore);
     await choose('助手本轮任务','审阅当前主图',panel);
     const designRun=await send('DESIGN_REVIEW_TEST：本图强调特征张量与编码器，请审阅视觉主次。');
     assert.equal(designRun.input.intent,'design-review');assert.deepEqual(designRun.input.catalogue,[]);assert.deepEqual(designRun.input.selectedIds,[]);assert(!designRun.input.librarySearch);assert(!designRun.input.styleReference);assert(!designRun.input.referenceInputs);
@@ -114,6 +118,10 @@ export async function checkAssistant({ page, base, results, panel, turn, send, r
     await designReport.getByRole('img',{name:'设计审阅整图',exact:true}).waitFor();await page.waitForFunction(()=>{const img=document.querySelector('img[alt="设计审阅整图"]');return img?.complete&&img.naturalWidth===1600&&img.naturalHeight===992});
     await designReport.getByRole('button',{name:'在整图中定位 突出主要机制',exact:true}).click();await designReport.locator('.visual-audit-location').waitFor();await designReport.getByRole('button',{name:'选中相关对象',exact:true}).click();
     const designSnapshot=await run(designRun.id);assert.equal(designSnapshot.summary.hasProposal,false);assert.equal(designSnapshot.summary.review,'none');assert.equal(await designTurn.getByRole('button',{name:'应用候选图',exact:true}).count(),0);assert.deepEqual(await saveProject(),parameterBefore);
-    const reviewImage=await page.request.get(`${base}/api/harness/runs/${designRun.id}/candidate-image`);assert.equal(createHash('sha256').update(await reviewImage.body()).digest('hex'),designSnapshot.summary.designReview.imageSha256);
+    const reviewHash=await designReport.getByRole('img',{name:'设计审阅整图',exact:true}).evaluate(async img=>{
+        const bytes=await (await fetch(img.src)).arrayBuffer();
+        return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');
+    });
+    assert.equal(reviewHash,designSnapshot.summary.designReview.imageSha256);
 
 }
